@@ -1,0 +1,28 @@
+# Kong (and Kubernetes Ingress in general) only routes to a Service — it has
+# no concept of "just proxy to some external URL" directly. The standard
+# trick is an ExternalName Service: it's a DNS alias with no pods behind it,
+# but Ingress/Kong treats it like any other backend target.
+#
+# EDIT: replace a.com with your real origin host.
+#
+# konghq.com/protocol (singular, on the SERVICE) tells Kong which protocol to
+# use for the upstream leg (Kong -> origin). This is easy to confuse with
+# konghq.com/protocols (plural) on the Ingress, which instead controls which
+# protocols CLIENTS may use to reach Kong itself — setting that to https
+# would make Kong reject plain-http client connections, which is not what we
+# want here (Kong's own client-facing listener can stay http; only the
+# Kong -> a.com leg needs to be https).
+apiVersion: v1
+kind: Service
+metadata:
+  name: a-server-upstream
+  namespace: demo
+  annotations:
+    konghq.com/protocol: https
+spec:
+  type: ExternalName
+  externalName: a.com
+  ports:
+    - port: 443
+      targetPort: 443
+      protocol: TCP

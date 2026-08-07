@@ -1,0 +1,36 @@
+# Routes http://<PROXY_IP>/a-server/xxx -> https://a.com/a-server/xxx
+#
+# - path stays IDENTICAL end to end (strip-path: false): whatever comes after
+#   the gateway's host is forwarded to a.com unchanged. If you instead want
+#   clients to call /xxx and have Kong prepend /a-server before forwarding,
+#   set strip-path: true and add a request-transformer plugin to re-add the
+#   prefix (ask if you want that variant — it's a few more lines).
+# - preserve-host: false (the default) makes Kong send the Host header as
+#   "a.com", not your gateway's IP — required for most origins to route/
+#   terminate TLS correctly.
+# - the Kong -> a.com leg is https; that's set via konghq.com/protocol
+#   (singular) on the Service in service.yaml, NOT here. This Ingress
+#   deliberately does not set konghq.com/protocols (plural) — that annotation
+#   controls which protocol CLIENTS must use to reach Kong, and we want to
+#   keep accepting plain http from clients (as configured in helm/values.yaml).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: a-server
+  namespace: demo
+  annotations:
+    konghq.com/strip-path: "false"
+    konghq.com/preserve-host: "false"
+    konghq.com/plugins: key-auth, rate-limiting
+spec:
+  ingressClassName: kong
+  rules:
+    - http:
+        paths:
+          - path: /a-server
+            pathType: Prefix
+            backend:
+              service:
+                name: a-server-upstream
+                port:
+                  number: 443

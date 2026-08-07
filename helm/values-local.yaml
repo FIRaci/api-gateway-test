@@ -1,0 +1,32 @@
+# Overrides on top of helm/values.yaml for running against a local minikube
+# cluster instead of GKE. Merge order in scripts/deploy-local.sh:
+#   helm ... -f helm/values.yaml -f helm/values-local.yaml
+#
+# What changes vs. the GKE values:
+#   - Drops the GCP-only `cloud.google.com/l4-rbs` LB annotation (minikube's
+#     Docker driver doesn't provision real cloud LBs; `minikube tunnel`
+#     simulates one instead — see scripts/deploy-local.sh).
+#   - Scales resource requests/replica counts down to fit a laptop.
+#   - Disables the pod anti-affinity rule (a 1-node cluster can't satisfy it
+#     and it would just leave the second replica Pending).
+
+proxy:
+  annotations: {}
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+
+autoscaling:
+  enabled: false
+
+replicaCount: 1
+
+podDisruptionBudget:
+  enabled: false
+
+affinity: {}

@@ -1,0 +1,34 @@
+# Same pattern as client-a.yaml, different key and (as an example) a
+# tighter rate limit — showing that each client can be tuned independently.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: client-b-apikey
+  namespace: demo
+  labels:
+    konghq.com/credential: key-auth
+type: Opaque
+stringData:
+  key: client-b-key-changeme
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongConsumer
+metadata:
+  name: client-b
+  namespace: demo
+  annotations:
+    kubernetes.io/ingress.class: kong
+    konghq.com/plugins: rate-limiting-client-b
+username: client-b
+credentials:
+  - client-b-apikey
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: rate-limiting-client-b
+  namespace: demo
+plugin: rate-limiting
+config:
+  minute: 20
+  policy: local

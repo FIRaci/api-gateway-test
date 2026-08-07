@@ -1,0 +1,42 @@
+# Routes http://<PROXY_IP>/ds-search/xxx -> https://e.uhd.edu.vn/ds-search/xxx
+#
+# Pure pass-through: the client is expected to send its own Authorization
+# header and query string (e.g. ?project_id=uhd-sanbox) exactly like the
+# original curl does — Kong does not inject, strip, or otherwise touch
+# either one, it just forwards the request as-is. Same reasoning as
+# examples/external-api/ingress.yaml:
+#
+# - strip-path: false — the path after the gateway host is forwarded
+#   unchanged, so /ds-search/list-indexes stays /ds-search/list-indexes.
+# - preserve-host: false (default) — Kong sends Host: e.uhd.edu.vn to the
+#   origin, not the gateway's own host/IP.
+# - the Kong -> e.uhd.edu.vn leg being https is set via konghq.com/protocol
+#   (singular) on the Service in service.yaml, not here.
+# - HTTP method (this API is called with POST) is not restricted by this
+#   Ingress; Kong forwards whatever method the client used.
+#
+# konghq.com/plugins: key-auth — clients must now also send a separate
+# "apikey" header (see examples/consumers/) to reach this route at all;
+# that's Kong's own gate, distinct from and in addition to the upstream
+# Authorization header, which still just passes through untouched.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ds-search
+  namespace: demo
+  annotations:
+    konghq.com/strip-path: "false"
+    konghq.com/preserve-host: "false"
+    konghq.com/plugins: key-auth
+spec:
+  ingressClassName: kong
+  rules:
+    - http:
+        paths:
+          - path: /ds-search
+            pathType: Prefix
+            backend:
+              service:
+                name: ds-search-upstream
+                port:
+                  number: 443

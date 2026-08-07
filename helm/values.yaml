@@ -1,0 +1,77 @@
+# Helm values for the official `kong/kong` chart, configured for:
+#   - DB-less mode (no Postgres)
+#   - Kong Ingress Controller enabled (renders K8s Ingress/CRDs -> Kong config)
+#   - GKE Network Load Balancer exposure
+#
+# Install with:
+#   helm repo add kong https://charts.konghq.com
+#   helm repo update
+#   helm upgrade --install kong kong/kong -n kong -f helm/values.yaml
+
+env:
+  # DB-less: Kong loads config from memory, populated by the ingress controller.
+  database: "off"
+
+ingressController:
+  enabled: true
+  installCRDs: false # CRDs are installed separately/once by the chart's crds/ or `kubectl apply` in scripts/deploy.sh
+  image:
+    repository: kong/kubernetes-ingress-controller
+    tag: "3.3"
+  # Watch all namespaces so routes can live next to whatever service they front.
+  watchNamespaces: []
+
+image:
+  repository: kong
+  tag: "3.7"
+
+proxy:
+  type: LoadBalancer
+  # Uncomment and set after reserving a static IP (see README "Production notes"):
+  # loadBalancerIP: "203.0.113.10"
+  annotations:
+    # Use a regional external Network LB (default for GKE Service type=LoadBalancer).
+    cloud.google.com/l4-rbs: "enabled"
+  http:
+    enabled: true
+  tls:
+    enabled: false # enable + configure certs when you're ready for HTTPS (see README)
+
+admin:
+  enabled: true
+  type: ClusterIP # never expose the Admin API externally
+
+manager:
+  enabled: false
+
+portal:
+  enabled: false
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 256Mi
+  limits:
+    cpu: 1000m
+    memory: 512Mi
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 70
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+# Spread pods across GKE zones/nodes for HA.
+affinity:
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/instance: kong
+          topologyKey: kubernetes.io/hostname

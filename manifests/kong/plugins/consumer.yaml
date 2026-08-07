@@ -1,0 +1,27 @@
+# A sample consumer + API key credential so the key-auth plugin has something
+# to authenticate against out of the box. Replace/rotate the key before using
+# this anywhere near production — it's checked into git on purpose as a demo.
+#
+# Order matters: the Secret must exist before the KongConsumer that
+# references it, or Kong's validating webhook rejects the KongConsumer.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: demo-consumer-apikey
+  namespace: demo
+  labels:
+    konghq.com/credential: key-auth
+type: Opaque
+stringData:
+  key: demo-key-changeme
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongConsumer
+metadata:
+  name: demo-consumer
+  namespace: demo
+  annotations:
+    kubernetes.io/ingress.class: kong
+username: demo-consumer
+credentials:
+  - demo-consumer-apikey

@@ -1,0 +1,21 @@
+# ExternalName Service pointing at the real origin (e.uhd.edu.vn). Same
+# pattern as examples/external-api/service.yaml: no pods behind it, it's
+# just a DNS alias Kong treats as a normal backend target.
+#
+# konghq.com/protocol: https makes the Kong -> e.uhd.edu.vn leg TLS. Client
+# -> Kong stays whatever your Kong listener is configured for (see
+# helm/values.yaml) — this annotation does not affect that side.
+apiVersion: v1
+kind: Service
+metadata:
+  name: ds-search-upstream
+  namespace: demo
+  annotations:
+    konghq.com/protocol: https
+spec:
+  type: ExternalName
+  externalName: e.uhd.edu.vn
+  ports:
+    - port: 443
+      targetPort: 443
+      protocol: TCP

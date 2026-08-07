@@ -1,0 +1,41 @@
+# One Consumer = one client, with its own API key credential. The route's
+# key-auth plugin (already attached in ingress.yaml) accepts ANY valid key
+# from ANY consumer, so client A and client B just need to exist as separate
+# consumers with separate secrets — you don't duplicate the key-auth plugin.
+#
+# Order matters: Secret before KongConsumer (webhook validates the reference).
+apiVersion: v1
+kind: Secret
+metadata:
+  name: client-a-apikey
+  namespace: demo
+  labels:
+    konghq.com/credential: key-auth
+type: Opaque
+stringData:
+  key: client-a-key-changeme
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongConsumer
+metadata:
+  name: client-a
+  namespace: demo
+  annotations:
+    kubernetes.io/ingress.class: kong
+    # Optional: give client A its own rate limit, overriding the route
+    # default. Omit this annotation to just use the route's shared limit.
+    konghq.com/plugins: rate-limiting-client-a
+username: client-a
+credentials:
+  - client-a-apikey
+---
+# Per-consumer override: client A gets a higher quota than the route default.
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: rate-limiting-client-a
+  namespace: demo
+plugin: rate-limiting
+config:
+  minute: 100
+  policy: local

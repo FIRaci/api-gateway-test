@@ -1,0 +1,24 @@
+# Kong's normal stdout access log doesn't include *which consumer* made each
+# request. The file-log plugin does: one JSON line per request, containing
+# the authenticated consumer (id/username), route, latency, status, and a
+# millisecond timestamp — everything needed to answer "when did client A
+# call this API, and how often".
+#
+# KongClusterPlugin + konghq.com/global: "true" applies it to every route,
+# cluster-wide, without editing each Ingress. Writing to /dev/stdout means
+# `kubectl logs` is your log store — fine for dev; swap `path` for a real
+# log-shipping setup (or use the `http-log`/`syslog` plugins instead) once
+# you have somewhere durable to send it.
+apiVersion: configuration.konghq.com/v1
+kind: KongClusterPlugin
+metadata:
+  name: global-access-log
+  annotations:
+    konghq.com/global: "true"
+    kubernetes.io/ingress.class: kong
+  labels:
+    global: "true"
+plugin: file-log
+config:
+  path: /dev/stdout
+  reopen: true

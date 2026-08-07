@@ -1,0 +1,29 @@
+# Consumer for the ds-search route (manifests/kong/examples/ds-search/,
+# which now carries konghq.com/plugins: key-auth). Same pattern as
+# client-a.yaml/client-b.yaml: Secret with the key first, then the
+# KongConsumer referencing it — order matters, the validating webhook
+# rejects a KongConsumer whose credential Secret doesn't exist yet.
+#
+# EDIT: replace the key below before using this anywhere near production —
+# it's checked into git on purpose as a demo, like the other consumers here.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ds-search-client-apikey
+  namespace: demo
+  labels:
+    konghq.com/credential: key-auth
+type: Opaque
+stringData:
+  key: ds-search-key-changeme
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongConsumer
+metadata:
+  name: ds-search-client
+  namespace: demo
+  annotations:
+    kubernetes.io/ingress.class: kong
+username: ds-search-client
+credentials:
+  - ds-search-client-apikey

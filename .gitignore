@@ -1,0 +1,10 @@
+.DS_Store
+*.tfstate
+*.tfstate.*
+.terraform/
+kubeconfig*
+.port-forward.pid
+.port-forward.port
+.port-forward.log
+.minikube-tunnel.pid
+.minikube-tunnel.log
