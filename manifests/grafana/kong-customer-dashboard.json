@@ -1,0 +1,139 @@
+{
+  "title": "Kong - Traffic per Customer & Route",
+  "uid": "kong-customer-route",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "refresh": "30s",
+  "time": { "from": "now-6h", "to": "now" },
+  "templating": {
+    "list": [
+      {
+        "name": "datasource",
+        "type": "datasource",
+        "query": "prometheus",
+        "current": {}
+      },
+      {
+        "name": "consumer",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "${datasource}" },
+        "query": "label_values(kong_http_requests_total, consumer)",
+        "refresh": 2,
+        "includeAll": true,
+        "multi": true,
+        "current": { "text": "All", "value": "$__all" }
+      },
+      {
+        "name": "route",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "${datasource}" },
+        "query": "label_values(kong_http_requests_total{consumer=~\"$consumer\"}, route)",
+        "refresh": 2,
+        "includeAll": true,
+        "multi": true,
+        "current": { "text": "All", "value": "$__all" }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Requests / sec (by customer, route)",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] },
+      "targets": [
+        {
+          "expr": "sum(rate(kong_http_requests_total{consumer=~\"$consumer\", route=~\"$route\"}[5m])) by (consumer, route)",
+          "legendFormat": "{{consumer}} - {{route}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Total requests (by customer, route)",
+      "type": "table",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 8 },
+      "targets": [
+        {
+          "expr": "sum(increase(kong_http_requests_total{consumer=~\"$consumer\", route=~\"$route\"}[$__range])) by (consumer, route)",
+          "format": "table",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Avg request latency (ms, by customer, route)",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+      "fieldConfig": { "defaults": { "unit": "ms" }, "overrides": [] },
+      "targets": [
+        {
+          "expr": "sum(rate(kong_latency_sum{type=\"request\", consumer=~\"$consumer\", route=~\"$route\"}[5m])) by (consumer, route)\n/\nsum(rate(kong_latency_count{type=\"request\", consumer=~\"$consumer\", route=~\"$route\"}[5m])) by (consumer, route)",
+          "legendFormat": "{{consumer}} - {{route}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "p95 request latency (ms, by customer, route)",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+      "fieldConfig": { "defaults": { "unit": "ms" }, "overrides": [] },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(kong_latency_bucket{type=\"request\", consumer=~\"$consumer\", route=~\"$route\"}[5m])) by (le, consumer, route))",
+          "legendFormat": "{{consumer}} - {{route}}"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Avg request payload size (bytes, by customer, route)",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 24 },
+      "fieldConfig": { "defaults": { "unit": "bytes" }, "overrides": [] },
+      "targets": [
+        {
+          "expr": "sum(rate(kong_bandwidth_bytes{type=\"ingress\", consumer=~\"$consumer\", route=~\"$route\"}[5m])) by (consumer, route)\n/\nsum(rate(kong_http_requests_total{consumer=~\"$consumer\", route=~\"$route\"}[5m])) by (consumer, route)",
+          "legendFormat": "{{consumer}} - {{route}}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Avg response payload size (bytes, by customer, route)",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 24 },
+      "fieldConfig": { "defaults": { "unit": "bytes" }, "overrides": [] },
+      "targets": [
+        {
+          "expr": "sum(rate(kong_bandwidth_bytes{type=\"egress\", consumer=~\"$consumer\", route=~\"$route\"}[5m])) by (consumer, route)\n/\nsum(rate(kong_http_requests_total{consumer=~\"$consumer\", route=~\"$route\"}[5m])) by (consumer, route)",
+          "legendFormat": "{{consumer}} - {{route}}"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Response status codes / sec (by customer, route)",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 32 },
+      "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] },
+      "targets": [
+        {
+          "expr": "sum(rate(kong_http_requests_total{consumer=~\"$consumer\", route=~\"$route\"}[5m])) by (consumer, route, code)",
+          "legendFormat": "{{consumer}} - {{route}} - {{code}}"
+        }
+      ]
+    }
+  ]
+}

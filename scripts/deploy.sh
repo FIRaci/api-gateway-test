@@ -69,6 +69,21 @@ kubectl wait --for=condition=complete job/kong-config-sync-initial -n kong --tim
 echo "==> Waiting for demo-app pods to be ready"
 kubectl rollout status deployment/demo-app -n demo --timeout=120s
 
+echo "==> Publishing the Grafana dashboard (customer/route traffic)"
+if kubectl get namespace monitoring >/dev/null 2>&1; then
+  kubectl create configmap kong-customer-route-dashboard -n monitoring \
+    --from-file=kong-customer-dashboard.json="$REPO_ROOT/manifests/grafana/kong-customer-dashboard.json" \
+    --dry-run=client -o yaml \
+    | kubectl label -f - grafana_dashboard=1 --local -o yaml \
+    | kubectl apply -f -
+else
+  echo "    no 'monitoring' namespace found (kube-prometheus-stack not installed here) — skipping."
+  echo "    once Grafana is installed, apply manually with:"
+  echo "      kubectl create configmap kong-customer-route-dashboard -n monitoring \\"
+  echo "        --from-file=kong-customer-dashboard.json=manifests/grafana/kong-customer-dashboard.json \\"
+  echo "        --dry-run=client -o yaml | kubectl label -f - grafana_dashboard=1 --local -o yaml | kubectl apply -f -"
+fi
+
 echo
 echo "Done. Proxy IP: ${IP:-<pending, re-run: kubectl get svc kong-kong-proxy -n kong>}"
 echo "Run ./scripts/test.sh to smoke-test routing, key-auth, and rate-limiting."
