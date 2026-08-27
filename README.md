@@ -269,4 +269,6 @@ dashboard to import.
 
 # Kong API Development
 - Run scripts/deploy-local.sh to start minikube container
-- After changes a file, run: kubectl apply -f <file_path>
+- kubectl get secret kong-sync-mongo -n kong || \
+kubectl create secret generic kong-sync-mongo -n kong --from-literal=uri='<your mongo uri>'
+

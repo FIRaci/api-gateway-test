@@ -1,0 +1,31 @@
+# A second Service over the same Kong pods as kong-kong-admin, but headless
+# (clusterIP: None) and with publishNotReadyAddresses: true. Two problems
+# this solves that the normal ClusterIP admin Service can't:
+#
+# 1. Bootstrap deadlock: a brand-new Kong pod has no config yet, so it fails
+#    its readiness probe, so Kubernetes excludes it from the normal Service's
+#    Endpoints — meaning it can never reach it to push the very config that
+#    would make it ready. This Service includes not-yet-ready pods, breaking
+#    that cycle.
+# 2. Multi-replica consistency: DB-less Kong config lives in each pod's own
+#    memory. A POST to the normal (load-balanced) admin Service only ever
+#    lands on ONE replica per request — with autoscaling.minReplicas: 2+
+#    (helm/values.yaml), the others silently keep stale config. DNS on a
+#    headless Service returns every pod IP, so scripts/sync-kong-config.py
+#    resolves all of them and pushes to each individually.
+apiVersion: v1
+kind: Service
+metadata:
+  name: kong-admin-sync
+  namespace: kong
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/component: app
+    app.kubernetes.io/instance: kong
+    app.kubernetes.io/name: kong
+  ports:
+    - name: admin-tls
+      port: 8444
+      targetPort: 8444

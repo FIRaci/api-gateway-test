@@ -1,0 +1,84 @@
+# Runs scripts/sync-kong-config.py on a schedule: reads the `customers`
+# collection from MongoDB, merges it with the base.yaml ConfigMap below, and
+# pushes the result to every Kong pod's Admin API individually, via the
+# headless Service in admin-headless-service.yaml (apply that one too —
+# the normal kong-kong-admin ClusterIP Service load-balances to a single
+# replica per request, which silently desyncs the others; see that file's
+# comment for why). ClusterIP/headless either way, so this must run inside
+# the cluster (helm/values.yaml `admin:` block keeps it off the internet).
+#
+# The Mongo connection string is NOT in this file or anywhere in git. Create
+# it once, out of band:
+#
+#   kubectl create secret generic kong-sync-mongo -n kong \
+#     --from-literal=uri='mongodb://<user>:<password>@<host>:<port>/?directConnection=true&authSource=admin'
+#
+# Prefer a scoped, read-only Mongo user for this over the root credential —
+# this job only ever needs `find` on usth-routing.customers.
+#
+# To push a change immediately instead of waiting for the schedule:
+#   kubectl create job --from=cronjob/kong-config-sync kong-config-sync-manual -n kong
+#
+# The two ConfigMaps this CronJob mounts (kong-sync-script, from
+# scripts/sync-kong-config.py, and kong-declarative-base, from
+# manifests/kong-declarative/base.yaml) are generated from those files, not
+# defined here — see scripts/deploy.sh, which runs:
+#   kubectl create configmap kong-sync-script -n kong \
+#     --from-file=sync-kong-config.py=scripts/sync-kong-config.py \
+#     --dry-run=client -o yaml | kubectl apply -f -
+#   kubectl create configmap kong-declarative-base -n kong \
+#     --from-file=base.yaml=manifests/kong-declarative/base.yaml \
+#     --dry-run=client -o yaml | kubectl apply -f -
+# so there's one source of truth for each file instead of a copy pasted here.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: kong-config-sync
+  namespace: kong
+spec:
+  schedule: "*/2 * * * *" # every 2 minutes; tighten/loosen as needed
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: sync
+              image: python:3.12-slim
+              command:
+                - bash
+                - -c
+                - |
+                  set -euo pipefail
+                  pip install --quiet pymongo pyyaml requests
+                  python3 /scripts/sync-kong-config.py
+              env:
+                - name: MONGO_URI
+                  valueFrom:
+                    secretKeyRef:
+                      name: kong-sync-mongo
+                      key: uri
+                - name: MONGO_DB
+                  value: usth-routing
+                - name: KONG_ADMIN_HOST
+                  value: kong-admin-sync.kong.svc.cluster.local
+                - name: KONG_ADMIN_PORT
+                  value: "8444"
+                - name: BASE_CONFIG_PATH
+                  value: /config/base.yaml
+              volumeMounts:
+                - name: script
+                  mountPath: /scripts
+                - name: base-config
+                  mountPath: /config
+          volumes:
+            - name: script
+              configMap:
+                name: kong-sync-script
+            - name: base-config
+              configMap:
+                name: kong-declarative-base

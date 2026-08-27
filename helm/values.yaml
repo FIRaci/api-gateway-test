@@ -1,6 +1,11 @@
 # Helm values for the official `kong/kong` chart, configured for:
 #   - DB-less mode (no Postgres)
-#   - Kong Ingress Controller enabled (renders K8s Ingress/CRDs -> Kong config)
+#   - Kong Ingress Controller DISABLED — config comes from
+#     scripts/sync-kong-config.py instead (base.yaml + MongoDB customers,
+#     pushed straight to the Admin API). See manifests/kong-sync/cronjob.yaml.
+#     Do not flip ingressController.enabled back to true without also
+#     reverting that: it would become a second, competing writer to the same
+#     Kong /config endpoint and the two would fight on every reconcile.
 #   - GKE Network Load Balancer exposure
 #
 # Install with:
@@ -9,17 +14,12 @@
 #   helm upgrade --install kong kong/kong -n kong -f helm/values.yaml
 
 env:
-  # DB-less: Kong loads config from memory, populated by the ingress controller.
+  # DB-less: Kong loads config from memory, populated by
+  # scripts/sync-kong-config.py via the Admin API (see manifests/kong-sync/).
   database: "off"
 
 ingressController:
-  enabled: true
-  installCRDs: false # CRDs are installed separately/once by the chart's crds/ or `kubectl apply` in scripts/deploy.sh
-  image:
-    repository: kong/kubernetes-ingress-controller
-    tag: "3.3"
-  # Watch all namespaces so routes can live next to whatever service they front.
-  watchNamespaces: []
+  enabled: false
 
 image:
   repository: kong

@@ -1,0 +1,106 @@
+# Static (non-customer) Kong declarative config.
+#
+# This replaces everything Kong Ingress Controller used to render from
+# manifests/kong/plugins/, manifests/kong/ingress.yaml, and
+# manifests/kong/examples/ — EXCEPT customers/, which now comes from the
+# `customers` collection in MongoDB (db: usth-routing) instead of static
+# YAML. See scripts/sync-kong-config.py, which reads this file, appends the
+# Mongo-sourced customer services/routes/consumers, and pushes the merged
+# result to Kong's Admin API (/config).
+#
+# Kong Ingress Controller is disabled (helm/values.yaml) — this file plus
+# whatever the sync script appends is now the ONLY source of Kong's config.
+# Do not re-enable the ingress controller without also reverting this;
+# two independent writers to /config will fight each other (see the
+# customers/uhd migration discussion for why).
+_format_version: "3.0"
+_transform: true
+
+services:
+  # manifests/kong/ingress.yaml (demo-app route)
+  - name: demo-app
+    url: http://demo-app.demo.svc.cluster.local:80
+    routes:
+      - name: demo-app
+        paths: ["/httpbin"]
+        strip_path: true
+    plugins:
+      - name: key-auth
+        config:
+          key_names: ["apikey"]
+      - name: rate-limiting
+        config:
+          minute: 5
+          policy: local
+
+  # manifests/kong/examples/external-api/
+  - name: a-server
+    url: https://a.com
+    routes:
+      - name: a-server
+        paths: ["/a-server"]
+        strip_path: false
+        preserve_host: false
+    plugins:
+      - name: key-auth
+        config:
+          key_names: ["apikey"]
+      - name: rate-limiting
+        config:
+          minute: 5
+          policy: local
+
+  # NOTE: manifests/kong/examples/ds-search/ is intentionally NOT included
+  # here — it routed the same /ds-search path that the "uhd" customer now
+  # owns via Mongo. Keeping both would double-register that path, same
+  # conflict the original ingress.yaml comment warned about. If you need a
+  # second, unauthenticated ds-search example, give it a different path.
+
+consumers:
+  # manifests/kong/plugins/consumer.yaml
+  - username: demo-consumer
+    keyauth_credentials:
+      - key: demo-key-changeme
+
+  # manifests/kong/examples/consumers/client-a.yaml
+  - username: client-a
+    keyauth_credentials:
+      - key: client-a-key-changeme
+    plugins:
+      - name: rate-limiting
+        config:
+          minute: 100
+          policy: local
+
+  # manifests/kong/examples/consumers/client-b.yaml
+  - username: client-b
+    keyauth_credentials:
+      - key: client-b-key-changeme
+    plugins:
+      - name: rate-limiting
+        config:
+          minute: 20
+          policy: local
+
+  # manifests/kong/examples/consumers/ds-search-client.yaml — kept even
+  # though the ds-search example route above is dropped, in case you wire
+  # it back up under a different path later.
+  - username: ds-search-client
+    keyauth_credentials:
+      - key: ds-search-key-changeme
+
+# manifests/kong/plugins/global-access-log.yaml + prometheus.yaml
+# (KongClusterPlugin + konghq.com/global: "true" -> a plugin entry with no
+# `service`/`route`/`consumer` field applies globally, same effect).
+plugins:
+  - name: file-log
+    config:
+      path: /dev/stdout
+      reopen: true
+  - name: prometheus
+    config:
+      per_consumer: true
+      status_code_metrics: true
+      latency_metrics: true
+      bandwidth_metrics: true
+      upstream_health_metrics: true

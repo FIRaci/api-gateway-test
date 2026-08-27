@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Deploys Kong Gateway (DB-less, Kong Ingress Controller) + the demo app onto
-# whatever cluster the current kubectl context points at.
+# Deploys Kong Gateway (DB-less, config sourced from base.yaml + MongoDB via
+# scripts/sync-kong-config.py, not the Kong Ingress Controller) + the demo
+# app onto whatever cluster the current kubectl context points at.
 #
 # Usage: ./scripts/deploy.sh
 set -euo pipefail
@@ -22,8 +23,7 @@ echo "==> Adding/updating the Kong Helm repo"
 helm repo add kong https://charts.konghq.com >/dev/null 2>&1 || true
 helm repo update kong >/dev/null
 
-echo "==> Installing Kong Gateway + Ingress Controller via Helm (DB-less mode)"
-echo "    (the chart manages its own CRDs — KongPlugin, KongConsumer, KongIngress, ...)"
+echo "==> Installing Kong Gateway via Helm (DB-less mode, ingress controller disabled)"
 helm upgrade --install kong kong/kong \
   --namespace kong \
   --create-namespace \
@@ -47,11 +47,24 @@ echo "==> Deploying demo app"
 kubectl apply -f "$REPO_ROOT/manifests/demo-app/deployment.yaml"
 kubectl apply -f "$REPO_ROOT/manifests/demo-app/service.yaml"
 
-echo "==> Applying Kong plugins, consumer, and route"
-kubectl apply -f "$REPO_ROOT/manifests/kong/plugins/rate-limiting.yaml"
-kubectl apply -f "$REPO_ROOT/manifests/kong/plugins/key-auth.yaml"
-kubectl apply -f "$REPO_ROOT/manifests/kong/plugins/consumer.yaml"
-kubectl apply -f "$REPO_ROOT/manifests/kong/ingress.yaml"
+echo "==> Publishing Kong config source files as ConfigMaps"
+echo "    (kong-sync-mongo Secret with the Mongo URI must already exist — see"
+echo "     manifests/kong-sync/cronjob.yaml for the kubectl create secret command)"
+kubectl create configmap kong-sync-script -n kong \
+  --from-file=sync-kong-config.py="$REPO_ROOT/scripts/sync-kong-config.py" \
+  --dry-run=client -o yaml | kubectl apply -f -
+kubectl create configmap kong-declarative-base -n kong \
+  --from-file=base.yaml="$REPO_ROOT/manifests/kong-declarative/base.yaml" \
+  --dry-run=client -o yaml | kubectl apply -f -
+
+echo "==> Installing the recurring Kong config sync (base.yaml + MongoDB customers)"
+kubectl apply -f "$REPO_ROOT/manifests/kong-sync/cronjob.yaml"
+
+echo "==> Running one sync now so the gateway has config immediately"
+kubectl create job --from=cronjob/kong-config-sync kong-config-sync-initial -n kong \
+  --dry-run=client -o yaml | kubectl apply -f -
+kubectl wait --for=condition=complete job/kong-config-sync-initial -n kong --timeout=60s || \
+  kubectl logs job/kong-config-sync-initial -n kong
 
 echo "==> Waiting for demo-app pods to be ready"
 kubectl rollout status deployment/demo-app -n demo --timeout=120s
