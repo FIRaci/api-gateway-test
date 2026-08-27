@@ -1,0 +1,32 @@
+# The "uhd" customer's identity at the gateway. The apikey below is what
+# THEY use to call us — it has nothing to do with the real upstream
+# Authorization token (that lives in auth-injector.yaml and is never
+# returned to any client).
+#
+# EDIT: replace the key below with a real generated value before handing it
+# to uhd; it's checked into git on purpose as a demo/placeholder, same as
+# the other consumers in this repo.
+#
+# Order matters: Secret before KongConsumer (the validating webhook checks
+# the credential reference exists).
+apiVersion: v1
+kind: Secret
+metadata:
+  name: uhd-apikey
+  namespace: demo
+  labels:
+    konghq.com/credential: key-auth
+type: Opaque
+stringData:
+  key: uhd-key-changeme
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongConsumer
+metadata:
+  name: uhd
+  namespace: demo
+  annotations:
+    kubernetes.io/ingress.class: kong
+username: uhd
+credentials:
+  - uhd-apikey

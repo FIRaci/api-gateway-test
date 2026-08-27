@@ -1,0 +1,31 @@
+# Exposes Kong traffic as Prometheus metrics (request counts, latency
+# histograms, bandwidth, status codes) broken out by service/route/consumer —
+# this is what a "traffic per API" dashboard should actually scrape, instead
+# of parsing the file-log/http-log JSON lines from global-access-log.yaml.
+#
+# Same pattern as global-access-log.yaml: KongClusterPlugin + both
+# `konghq.com/global: "true"` and `kubernetes.io/ingress.class: kong` applies
+# it once, cluster-wide, to every route without touching each Ingress.
+#
+# Metrics are served on Kong's *status* listener (port 8100 by default, see
+# `status.enabled` in helm/values.yaml), not the proxy port — that listener
+# has no auth and shouldn't be exposed outside the cluster; Prometheus
+# scrapes it over the ClusterIP status Service.
+apiVersion: configuration.konghq.com/v1
+kind: KongClusterPlugin
+metadata:
+  name: global-prometheus
+  annotations:
+    konghq.com/global: "true"
+    kubernetes.io/ingress.class: kong
+  labels:
+    global: "true"
+plugin: prometheus
+config:
+  # Adds a `consumer` label to the metrics (kong_http_requests_total{consumer="client-a",...})
+  # so you can graph "traffic per API per client", not just per API.
+  per_consumer: true
+  status_code_metrics: true
+  latency_metrics: true
+  bandwidth_metrics: true
+  upstream_health_metrics: true

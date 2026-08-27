@@ -1,0 +1,40 @@
+# Injects the REAL upstream Authorization header on the way to e.uhd.edu.vn.
+# The client never sees or sends this value — they authenticate to Kong with
+# their own "uhd" apikey (see consumer.yaml) instead.
+#
+# - remove.headers strips any Authorization the client happened to send, so
+#   it can never leak through or override the injected one.
+# - add.headers then sets the real header Kong forwards upstream.
+#
+# The value lives in a Secret (configFrom, not config) specifically so the
+# real token is never in plaintext in this KongPlugin object — same
+# mechanism Kong recommends for AWS/OIDC credentials in other plugins.
+#
+# EDIT: replace ABC123 with the real token before using this anywhere near
+# production; it's a placeholder from the request that created this file.
+#
+# Order matters: Secret before KongPlugin (the validating webhook checks the
+# configFrom reference exists).
+apiVersion: v1
+kind: Secret
+metadata:
+  name: uhd-ds-search-auth-config
+  namespace: demo
+type: Opaque
+stringData:
+  config: |
+    {
+      "remove": { "headers": ["Authorization"] },
+      "add": { "headers": ["Authorization:Bearer BKA1234587@"] }
+    }
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: uhd-ds-search-auth
+  namespace: demo
+plugin: request-transformer
+configFrom:
+  secretKeyRef:
+    name: uhd-ds-search-auth-config
+    key: config

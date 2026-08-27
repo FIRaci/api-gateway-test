@@ -1,0 +1,17 @@
+# ExternalName Service pointing at the real origin (e.uhd.edu.vn). Same
+# pattern as examples/ds-search/service.yaml — no pods behind it, Kong just
+# treats it as a normal backend target for the ingress in this directory.
+apiVersion: v1
+kind: Service
+metadata:
+  name: uhd-ds-search-upstream
+  namespace: demo
+  annotations:
+    konghq.com/protocol: https
+spec:
+  type: ExternalName
+  externalName: e.uhd.edu.vn
+  ports:
+    - port: 443
+      targetPort: 443
+      protocol: TCP

@@ -56,6 +56,7 @@ manifests/00-namespace.yaml    kong + demo namespaces
 manifests/demo-app/            Sample backend (httpbin) Deployment + Service
 manifests/kong/ingress.yaml    Ingress routing /httpbin -> demo-app, plugin-annotated
 manifests/kong/plugins/        KongPlugin (rate-limiting, key-auth) + KongConsumer + credential
+docs/dashboard.md              Prometheus + Grafana traffic-dashboard setup
 scripts/deploy.sh              One-shot install: namespaces -> Kong (Helm) -> demo app -> routes
 scripts/test.sh                curl-based smoke tests against the Kong proxy IP
 Makefile                       Convenience targets wrapping the scripts above
@@ -226,9 +227,17 @@ kubectl logs -n kong deploy/kong-kong -c proxy -f \
 That's fine for local dev where `kubectl logs` is your log store. For
 anything durable, swap `file-log` for `http-log` (ships JSON to a URL) or
 `syslog`, pointed at whatever log stack you actually run (Loki, ELK,
-Cloud Logging on GKE). For dashboards/counts rather than raw logs, enable
-Kong's `prometheus` plugin instead and graph `kong_http_requests_total` by
-consumer in Grafana.
+Cloud Logging on GKE).
+
+### A traffic dashboard, per API
+
+For "how much traffic is each API getting" rather than raw per-request logs,
+apply `manifests/kong/plugins/prometheus.yaml` — it exposes
+`kong_http_requests_total`/latency/bandwidth metrics broken out by
+service/route/consumer on Kong's status port, ready for Prometheus + Grafana.
+See [`docs/dashboard.md`](docs/dashboard.md) for wiring it up (including the
+`serviceMonitor` block in `helm/values.yaml`) and sample PromQL/Grafana
+dashboard to import.
 
 ## Adding your own service
 
@@ -253,6 +262,11 @@ consumer in Grafana.
   Kong deployment; tune `minReplicas`/`maxReplicas`/CPU target for your load.
 - **Node pool**: DB-less Kong is stateless — safe to run on preemptible/spot
   node pools and Autopilot.
-- **Observability**: enable the Kong `prometheus` plugin
-  (`manifests/kong/plugins/`) and scrape `kong-kong-proxy:8100/metrics` if you
-  run Prometheus; not enabled by default here.
+- **Observability**: apply `manifests/kong/plugins/prometheus.yaml` and scrape
+  `kong-kong-status:8100/metrics` for a per-API traffic dashboard — see
+  [`docs/dashboard.md`](docs/dashboard.md). Not applied by default here.
+
+
+# Kong API Development
+- Run scripts/deploy-local.sh to start minikube container
+- After changes a file, run: kubectl apply -f <file_path>

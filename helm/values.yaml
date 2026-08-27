@@ -41,6 +41,43 @@ admin:
   enabled: true
   type: ClusterIP # never expose the Admin API externally
 
+# Unauthenticated /metrics endpoint (Prometheus format) for the
+# `prometheus` plugin in manifests/kong/plugins/prometheus.yaml to serve on.
+# Separate from the admin API on purpose — status has no auth, but it also
+# can't configure anything, so it's safe to scrape from inside the cluster.
+status:
+  enabled: true
+  http:
+    enabled: true
+    containerPort: 8100
+    servicePort: 8100
+
+# Prometheus Operator scrape config for the status/metrics port above. Only
+# takes effect if the Prometheus Operator CRDs (ServiceMonitor) are already
+# installed in this cluster -- if you run a different Prometheus setup, drop
+# this and add a plain scrape_config for `kong-kong-status:8100/metrics`
+# instead. Confirm the field name against your chart version first:
+# `helm show values kong/kong | grep -A5 serviceMonitor`.
+serviceMonitor:
+  enabled: true
+  # Must match the `release: <helm release name>` label that
+  # kube-prometheus-stack's Prometheus CR restricts serviceMonitorSelector
+  # to by default -- otherwise Prometheus silently never discovers this
+  # target (no error, it just won't show up under Status > Targets).
+  # Check yours with:
+  #   kubectl get prometheus -n monitoring -o jsonpath='{.items[0].spec.serviceMonitorSelector}'
+  labels:
+    release: prometheus
+  interval: 30s
+  path: /metrics
+  port: status
+  # Without this, Kong's own `service`/`route` labels on each metric collide
+  # with the `service`/`route` labels Prometheus auto-attaches from k8s
+  # Service discovery, and Prometheus renames Kong's to `exported_service`/
+  # `exported_route` -- surprising, and breaks the community Grafana
+  # dashboard's queries, which expect Kong's labels under their plain names.
+  honorLabels: true
+
 manager:
   enabled: false
 

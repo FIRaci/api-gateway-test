@@ -1,0 +1,36 @@
+# Routes http://<PROXY_IP>/ds-search/xxx -> https://e.uhd.edu.vn/ds-search/xxx
+# for the "uhd" customer specifically (do NOT also apply
+# examples/ds-search/ingress.yaml — same path, it would conflict with this).
+#
+# - strip-path: false — path after the gateway host forwards unchanged, so
+#   /ds-search/list-indexes stays /ds-search/list-indexes on the origin.
+# - preserve-host: false (default) — Kong sends Host: e.uhd.edu.vn upstream.
+# - konghq.com/plugins, in order:
+#     1. key-auth            — client authenticates to KONG with the "uhd"
+#                               consumer's own apikey (see consumer.yaml),
+#                               nothing to do with the real upstream token.
+#     2. uhd-ds-search-auth  — request-transformer plugin (auth-injector.yaml)
+#                               strips any client-sent Authorization and
+#                               injects the real upstream token, so it's
+#                               never visible to or sent by the caller.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: uhd-ds-search
+  namespace: demo
+  annotations:
+    konghq.com/strip-path: "false"
+    konghq.com/preserve-host: "false"
+    konghq.com/plugins: key-auth, uhd-ds-search-auth
+spec:
+  ingressClassName: kong
+  rules:
+    - http:
+        paths:
+          - path: /ds-search
+            pathType: Prefix
+            backend:
+              service:
+                name: uhd-ds-search-upstream
+                port:
+                  number: 443
