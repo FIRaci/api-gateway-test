@@ -1,0 +1,33 @@
+# Overrides on top of helm/values.yaml for the `hust` cluster — a self-hosted
+# OpenStack IDC cluster (control-plane at 171.244.63.184, zone AZ-PV-TIER-2),
+# NOT GKE. Merge order:
+#   helm ... -f helm/values.yaml -f helm/values-hust.yaml
+# or: EXTRA_VALUES_FILE=helm/values-hust.yaml ./scripts/deploy.sh
+#
+# What changes vs. the GKE values, and why (see the repo survey of this
+# cluster for the full findings):
+#   - Drops `proxy.annotations.cloud.google.com/l4-rbs` — GKE-only, meaningless
+#     here (openstack-cloud-controller-manager is what's installed instead).
+#   - proxy.type: ClusterIP, not LoadBalancer — this cluster already runs a
+#     shared `ingress-nginx` (Helm release `ingress`, ns `default`) as the
+#     standard entry point; provisioning a second, separate OpenStack
+#     Octavia LB just for Kong wasn't the chosen path for the first trial.
+#     Reach the proxy via `kubectl port-forward svc/kong-kong-proxy -n kong`
+#     for now. Revisit (LoadBalancer, or a real Ingress through the shared
+#     ingress-nginx) once the trial is validated.
+#   - serviceMonitor.enabled: false — this cluster has NO Prometheus
+#     Operator / ServiceMonitor CRD installed. Its Prometheus + Grafana
+#     (Helm releases `kube-system-prometheus-helm-*` /
+#     `kube-system-grafana-helm-*`, both in ns `kube-system`) are plain
+#     community charts, not kube-prometheus-stack — installing a
+#     ServiceMonitor CR here would just fail (CRD doesn't exist). Wiring
+#     Kong's /metrics into that existing Prometheus needs a plain
+#     scrape_config edit on ITS release, out of scope for this overlay —
+#     do that as a separate, explicit change once someone owns that step.
+
+proxy:
+  type: ClusterIP
+  annotations: {}
+
+serviceMonitor:
+  enabled: false

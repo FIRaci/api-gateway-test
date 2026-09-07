@@ -3,7 +3,7 @@
 # This replaces everything Kong Ingress Controller used to render from
 # manifests/kong/plugins/, manifests/kong/ingress.yaml, and
 # manifests/kong/examples/ — EXCEPT customers/, which now comes from the
-# `customers` collection in MongoDB (db: usth-routing) instead of static
+# `customers` collection in MongoDB (db: gateway-routing) instead of static
 # YAML. See scripts/sync-kong-config.py, which reads this file, appends the
 # Mongo-sourced customer services/routes/consumers, and pushes the merged
 # result to Kong's Admin API (/config).

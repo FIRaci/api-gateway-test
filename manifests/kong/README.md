@@ -15,7 +15,7 @@ pushed straight to the Admin API:
   [`manifests/kong-declarative/base.yaml`](../kong-declarative/base.yaml),
   the declarative-format equivalent of what used to live in this directory.
 - **Per-customer entities** (e.g. `uhd`) — the `customers` collection in
-  MongoDB (`usth-routing` db), not a YAML file per customer. See the
+  MongoDB (`gateway-routing` db), not a YAML file per customer. See the
   docstring in `sync-kong-config.py` for the document shape, and
   [`manifests/kong-sync/cronjob.yaml`](../kong-sync/cronjob.yaml) for how the
   sync runs on a schedule.

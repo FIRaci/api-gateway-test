@@ -14,7 +14,7 @@
 #     --from-literal=uri='mongodb://<user>:<password>@<host>:<port>/?directConnection=true&authSource=admin'
 #
 # Prefer a scoped, read-only Mongo user for this over the root credential —
-# this job only ever needs `find` on usth-routing.customers.
+# this job only ever needs `find` on gateway-routing.customers.
 #
 # To push a change immediately instead of waiting for the schedule:
 #   kubectl create job --from=cronjob/kong-config-sync kong-config-sync-manual -n kong
@@ -63,7 +63,7 @@ spec:
                       name: kong-sync-mongo
                       key: uri
                 - name: MONGO_DB
-                  value: usth-routing
+                  value: gateway-routing
                 - name: KONG_ADMIN_HOST
                   value: kong-admin-sync.kong.svc.cluster.local
                 - name: KONG_ADMIN_PORT

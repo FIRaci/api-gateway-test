@@ -32,13 +32,17 @@ helm repo add kong https://charts.konghq.com >/dev/null 2>&1 || true
 helm repo update kong >/dev/null
 
 echo "==> Installing Kong Gateway via Helm (DB-less mode, ingress controller disabled, local overrides)"
+# Deliberately NOT --wait here: a brand-new DB-less Kong pod has no config
+# yet, so its readiness probe (/status/ready) fails until config is pushed
+# below — waiting on Deployment readiness at this point would just time out
+# (bootstrap deadlock, see manifests/kong-sync/admin-headless-service.yaml).
 helm upgrade --install kong kong/kong \
   --namespace kong \
   --create-namespace \
   -f "$REPO_ROOT/helm/values.yaml" \
   -f "$REPO_ROOT/helm/values-local.yaml" \
   --skip-crds \
-  --wait --timeout 5m
+  --timeout 5m
 
 echo "==> Deploying demo app"
 kubectl apply -f "$REPO_ROOT/manifests/demo-app/deployment.yaml"

@@ -1,0 +1,58 @@
+# Exposes kong-kong-proxy (ClusterIP — see helm/values-hust.yaml) through the
+# shared ingress-nginx already running in this cluster (Helm release
+# `ingress`, ns `default`, IngressClass `nginx`), instead of provisioning a
+# separate LoadBalancer/floating IP just for Kong.
+#
+# DNS: point `gateway.bkademy.vn` (A record, Cloudflare-proxied) at the
+# ingress-nginx controller's external IP:
+#   kubectl get svc ingress-ingress-nginx-controller -n default \
+#     -o jsonpath='{.status.loadBalancer.ingress[0].ip}'
+#   (was 171.244.63.90 at the time this was written — reconfirm, don't
+#   hardcode trust in this comment.)
+#
+# No `path` rewriting on purpose, unlike the other Ingresses in this cluster
+# (uni-portal's use `path: /(.*)` + `use-regex: "true"` because their single
+# backend expects a rewritten path). Kong does its OWN path-based routing
+# from manifests/kong-declarative/base.yaml + MongoDB customers (e.g.
+# /httpbin, /a-server, per-customer paths) — so this Ingress must forward
+# every path to Kong UNCHANGED and let Kong dispatch it.
+#
+# TLS: this zone's Cloudflare SSL/TLS mode is "Full" (confirmed), so
+# Cloudflare requires the origin to speak HTTPS — but does NOT validate the
+# cert's issuer/chain (that's only "Full (strict)"), so a self-signed cert
+# is sufficient here. Secret `gateway-bkademy-vn-tls` (ns kong) was created
+# from a self-signed cert/key pair kept locally in certs/ (gitignored —
+# certs/.gitignore excludes *.pem/*.key, confirmed via `git check-ignore`,
+# never commit these):
+#   openssl req -new -x509 -key certs/private.key -out certs/cert.pem \
+#     -days 825 -subj "/CN=gateway.bkademy.vn" \
+#     -addext "subjectAltName=DNS:gateway.bkademy.vn"
+#   kubectl create secret tls gateway-bkademy-vn-tls -n kong \
+#     --cert=certs/cert.pem --key=certs/private.key
+# Caveat: this stops working if the zone is later switched to Full
+# (strict) — swap for a Cloudflare Origin CA cert at that point (Cloudflare
+# dashboard -> SSL/TLS -> Origin Server -> Create Certificate), same Secret
+# name/shape, no Ingress change needed.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: kong-proxy-ingress
+  namespace: kong
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: 10m
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: ["gateway.bkademy.vn"]
+      secretName: gateway-bkademy-vn-tls
+  rules:
+    - host: gateway.bkademy.vn
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: kong-kong-proxy
+                port:
+                  number: 80

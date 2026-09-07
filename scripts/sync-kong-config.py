@@ -9,7 +9,7 @@ disabled (helm/values.yaml). Run it after every change to the `customers`
 collection — as a one-off (`python3 sync-kong-config.py`), or on a schedule
 via manifests/kong-sync/cronjob.yaml.
 
-Mongo document shape, db `usth-routing`, collection `customers`:
+Mongo document shape, db `gateway-routing`, collection `customers`:
 
     {
       "_id": "uhd",                 # slug -> Kong service/consumer name
@@ -44,7 +44,7 @@ Mongo document shape, db `usth-routing`, collection `customers`:
 
 Env vars:
     MONGO_URI          e.g. mongodb://user:pass@host:27018/?directConnection=true&authSource=admin
-    MONGO_DB           default: usth-routing
+    MONGO_DB           default: gateway-routing
     MONGO_COLLECTION   default: customers
     KONG_ADMIN_HOST    default: kong-admin-sync.kong.svc.cluster.local — a headless
                        Service (manifests/kong-sync/admin-headless-service.yaml),
@@ -67,7 +67,7 @@ import yaml
 from pymongo import MongoClient
 
 MONGO_URI = os.environ["MONGO_URI"]  # required — no default, never hardcode this
-MONGO_DB = os.environ.get("MONGO_DB", "usth-routing")
+MONGO_DB = os.environ.get("MONGO_DB", "gateway-routing")
 MONGO_COLLECTION = os.environ.get("MONGO_COLLECTION", "customers")
 KONG_ADMIN_HOST = os.environ.get("KONG_ADMIN_HOST", "kong-admin-sync.kong.svc.cluster.local")
 KONG_ADMIN_PORT = os.environ.get("KONG_ADMIN_PORT", "8444")
