@@ -96,7 +96,24 @@ autoscaling:
   enabled: true
   minReplicas: 2
   maxReplicas: 5
+  # targetCPUUtilizationPercentage (below) is a NO-OP on any cluster that
+  # supports autoscaling/v2 (virtually all modern clusters, GKE and this
+  # one included, confirmed via `kubectl describe hpa kong-kong -n kong`
+  # showing target 80% — the chart's own default — despite this being set
+  # to 70) — the chart only reads it on the legacy autoscaling/v1 API (see
+  # kong/templates/hpa.yaml: `{{- if contains "autoscaling/v2" ... }}` picks
+  # `.metrics` instead, and NEVER looks at this field on v2 clusters).
+  # Kept for whatever cluster still only has v1, but `metrics:` below is
+  # the one actually in effect here — keep both in sync if you change the
+  # target.
   targetCPUUtilizationPercentage: 70
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
 
 podDisruptionBudget:
   enabled: true
