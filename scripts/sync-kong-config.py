@@ -23,19 +23,15 @@ Mongo document shape, db `gateway-routing`, collection `customers`:
         "apiKey": "uhd-key-changeme"          # what the CLIENT sends Kong (key-auth),
                                                # shared by every route below
       },
-      "upstreamAuthHeader": {                  # optional customer-level DEFAULT header
-        "name": "Authorization",               # Kong injects upstream on any route
-        "value": "Bearer BKA1234587@"          # that doesn't set its own (below)
-      },
       "routes": [                              # one customer can expose many routes;
         {                                      # each becomes its own Kong route
           "id": "ds-search",                   # -> Kong route name customer-<slug>-<id>
           "path": "/ds-search",
           "stripPath": false,
           "preserveHost": false,
-          "upstreamAuthHeader": {               # optional per-route override; omit to
-            "name": "Authorization",            # inherit the customer-level default
-            "value": "Bearer BKA1234587@"       # above
+          "upstreamAuthHeader": {               # optional; Kong injects this header
+            "name": "Authorization",            # upstream for this route only
+            "value": "Bearer BKA1234587@"
           }
         }
       ],
@@ -91,17 +87,16 @@ def customer_to_entities(doc: dict) -> tuple[dict, dict]:
     """Render one Mongo customer document into a (service, consumer) pair of
     Kong declarative entities, name-spaced as customer-<slug>. A customer can
     expose multiple routes (doc["routes"]), each becoming its own Kong route
-    under the shared service/consumer; each route inherits the customer-level
-    upstreamAuthHeader unless it sets its own."""
+    under the shared service/consumer; each route may set its own
+    upstreamAuthHeader (no customer-level default)."""
     slug = doc["_id"]
     name = f"customer-{slug}"
     upstream = doc["upstream"]
-    default_header = doc.get("upstreamAuthHeader")
 
     kong_routes = []
     for route_cfg in doc["routes"]:
         route_id = route_cfg["id"]
-        header = route_cfg.get("upstreamAuthHeader", default_header)
+        header = route_cfg.get("upstreamAuthHeader")
         kong_route = {
             "name": f"{name}-{route_id}",
             "paths": [route_cfg["path"]],
