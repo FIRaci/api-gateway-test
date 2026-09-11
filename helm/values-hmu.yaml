@@ -1,0 +1,27 @@
+# Overrides on top of helm/values.yaml for the `hmu` cluster — a self-hosted
+# OpenStack IDC cluster (control-plane at 171.244.198.13, cluster
+# k8s-idc-0a4ab873), NOT GKE. Merge order:
+#   helm ... -f helm/values.yaml -f helm/values-hmu.yaml
+# or: EXTRA_VALUES_FILE=helm/values-hmu.yaml ./scripts/deploy.sh
+#
+# Same shape as helm/values-hust.yaml (sibling IDC cluster), and why:
+#   - Drops `proxy.annotations.cloud.google.com/l4-rbs` — GKE-only;
+#     this cluster runs openstack-cloud-controller-manager instead.
+#   - proxy.type: ClusterIP — shared nginx Ingress already exists
+#     (Helm release `kube-system-ingress-helm-*`, IngressClass `nginx`,
+#     LB 171.244.198.7). Do not provision a second Octavia LB for Kong
+#     on the first trial; expose later via a dedicated HMU Ingress host.
+#     Until then: kubectl port-forward svc/kong-kong-proxy -n kong …
+#   - serviceMonitor.enabled: false — no Prometheus Operator /
+#     ServiceMonitor CRD. Prometheus + Grafana are plain community
+#     charts in ns `kube-system` (`kube-system-prometheus-helm-*` /
+#     `kube-system-grafana-helm-*`). Scrape Kong via
+#     manifests/kong-sync/status-service.yaml (`prometheus.io/scrape`
+#     annotations) instead of a ServiceMonitor CR.
+
+proxy:
+  type: ClusterIP
+  annotations: {}
+
+serviceMonitor:
+  enabled: false
