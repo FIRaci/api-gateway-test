@@ -36,6 +36,18 @@ helm repo update
 helm install prometheus prometheus-community/kube-prometheus-stack -n monitoring --create-namespace
 ```
 
+For the **USTH** GKE cluster, use the dedicated values file (release name
+`prometheus` so Kong's `serviceMonitor.labels.release: prometheus` matches):
+
+```bash
+# Needs roles/container.admin (or equivalent ClusterRole create/delete IAM).
+# roles/editor alone is not enough on GKE.
+helm upgrade --install prometheus prometheus-community/kube-prometheus-stack \
+  -n monitoring --create-namespace \
+  -f helm/monitoring/values-usth.yaml \
+  --timeout 10m
+```
+
 This installs the Operator (which the `serviceMonitor` block above targets)
 plus Grafana and Alertmanager in one shot. Then set `serviceMonitor.enabled:
 true` as above.

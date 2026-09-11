@@ -1,0 +1,24 @@
+# Kong Helm overlays for the USTH GKE cluster (context `usth`).
+# Merge order:
+#   helm ... -f helm/values.yaml -f helm/values-usth.yaml
+# or: EXTRA_VALUES_FILE=helm/values-usth.yaml ./scripts/deploy.sh
+#
+# Enables proxy HTTPS :443 with the Cloudflare Origin CA cert
+# (certs/cloudflare/ — covers *.bkademy.vn) so Cloudflare SSL/TLS can stay
+# on Full / Full (strict). Create the Secret once before upgrade:
+#   kubectl create secret tls kong-proxy-bkademy-vn-tls -n kong \
+#     --cert=certs/cloudflare/cert.pem --key=certs/cloudflare/private.key
+
+secretVolumes:
+  - kong-proxy-bkademy-vn-tls
+
+env:
+  database: "off"
+  ssl_cert: /etc/secrets/kong-proxy-bkademy-vn-tls/tls.crt
+  ssl_cert_key: /etc/secrets/kong-proxy-bkademy-vn-tls/tls.key
+
+proxy:
+  tls:
+    enabled: true
+    servicePort: 443
+    containerPort: 8443

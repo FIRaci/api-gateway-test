@@ -1,0 +1,103 @@
+# kube-prometheus-stack values for the USTH GKE cluster
+# (gke_usth-edu_asia-east2_usth-edu-k8s, project usth-edu).
+#
+# Install (requires IAM that can create/delete ClusterRoles — roles/editor
+# alone is NOT enough on GKE; need roles/container.admin or equivalent
+# container.clusterRoles.create/delete):
+#
+#   helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+#   helm repo update
+#   helm upgrade --install prometheus prometheus-community/kube-prometheus-stack \
+#     -n monitoring --create-namespace \
+#     -f helm/monitoring/values-usth.yaml \
+#     --timeout 10m
+#
+# Release name MUST be `prometheus` so Kong's ServiceMonitor
+# (helm/values.yaml serviceMonitor.labels.release: prometheus) is selected
+# by this stack's default serviceMonitorSelector.
+#
+# Coexists with GKE Managed Prometheus (gmp-system / gmp-public). This stack
+# owns Grafana + Prometheus Operator for app ServiceMonitors (Kong later).
+# Kong deploy on this cluster should use default helm/values.yaml
+# (serviceMonitor.enabled: true), not the IDC overlays.
+
+grafana:
+  enabled: true
+  # Auto-load ConfigMaps labeled grafana_dashboard=1 (Kong dashboard, etc.)
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      labelValue: "1"
+      searchNamespace: ALL
+  service:
+    type: ClusterIP
+  persistence:
+    enabled: true
+    storageClassName: standard-rwo
+    size: 5Gi
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+alertmanager:
+  enabled: true
+  alertmanagerSpec:
+    storage:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: standard-rwo
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 5Gi
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 200m
+        memory: 256Mi
+  service:
+    type: ClusterIP
+
+prometheus:
+  enabled: true
+  prometheusSpec:
+    retention: 15d
+    serviceMonitorSelectorNilUsesHelmValues: true
+    podMonitorSelectorNilUsesHelmValues: true
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: standard-rwo
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 50Gi
+    resources:
+      requests:
+        cpu: 200m
+        memory: 1Gi
+      limits:
+        cpu: "2"
+        memory: 3Gi
+  service:
+    type: ClusterIP
+
+prometheusOperator:
+  # admissionWebhooks default ON. Pre-install hooks create/delete ClusterRoles;
+  # roles/editor cannot do that on GKE — grant roles/container.admin first.
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+
+# Keep defaults for kube-state-metrics / node-exporter; fine alongside GMP.

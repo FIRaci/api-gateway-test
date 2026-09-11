@@ -1,0 +1,41 @@
+# Kong proxy LoadBalancer for the USTH GKE cluster (context `usth`).
+#
+# Normally created/owned by the kong/kong Helm release
+# (helm/values.yaml + helm/values-usth.yaml). This file records the Service
+# shape for USTH so it can be reviewed or re-applied if needed.
+#
+# DNS: point `usth-gateway.bkademy.vn` (Cloudflare-proxied, SSL Full /
+# Full strict) at the EXTERNAL-IP:
+#   kubectl get svc kong-kong-proxy -n kong \
+#     -o jsonpath='{.status.loadBalancer.ingress[0].ip}'
+#   (was 34.96.157.67 at the time this was written — reconfirm.)
+#
+# TLS: proxy HTTPS uses Cloudflare Origin CA (*.bkademy.vn) via Secret
+# `kong-proxy-bkademy-vn-tls` — see helm/values-usth.yaml.
+apiVersion: v1
+kind: Service
+metadata:
+  name: kong-kong-proxy
+  namespace: kong
+  labels:
+    app.kubernetes.io/instance: kong
+    app.kubernetes.io/name: kong
+    enable-metrics: "true"
+  annotations:
+    # GKE regional external Network LB (same as helm/values.yaml).
+    cloud.google.com/l4-rbs: "enabled"
+spec:
+  type: LoadBalancer
+  selector:
+    app.kubernetes.io/component: app
+    app.kubernetes.io/instance: kong
+    app.kubernetes.io/name: kong
+  ports:
+    - name: kong-proxy
+      port: 80
+      protocol: TCP
+      targetPort: 8000
+    - name: kong-proxy-tls
+      port: 443
+      protocol: TCP
+      targetPort: 8443

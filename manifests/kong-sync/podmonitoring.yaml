@@ -1,0 +1,29 @@
+# Google Managed Prometheus scrape config for Kong status/metrics.
+# GMP ignores prometheus.io/* Service annotations — use PodMonitoring instead.
+#
+# Apply on the USTH GKE cluster (context `usth`):
+#   kubectl apply -f manifests/kong-sync/podmonitoring.yaml
+#
+# Metrics appear in Cloud Monitoring / Metrics Explorer as
+# kong_http_requests_total (and prometheus.googleapis.com/.../counter).
+# Path is /metrics on the Kong status listen (container port name `status`).
+apiVersion: monitoring.googleapis.com/v1
+kind: PodMonitoring
+metadata:
+  name: kong-proxy
+  namespace: kong
+  labels:
+    app.kubernetes.io/instance: kong
+    app.kubernetes.io/name: kong
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: app
+      app.kubernetes.io/instance: kong
+      app.kubernetes.io/name: kong
+  endpoints:
+    - port: status
+      path: /metrics
+      interval: 30s
+  targetLabels:
+    metadata: [pod, container, node]
