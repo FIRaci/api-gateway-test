@@ -1,0 +1,43 @@
+# Exposes kong-kong-proxy (ClusterIP — see helm/values-hmu.yaml) through the
+# shared ingress-nginx on the `hmu` cluster (Helm release
+# `kube-system-ingress-helm-*`, ns `kube-system`, IngressClass `nginx`).
+#
+# DNS: point `hmu-gateway.bkademy.vn` (A record, Cloudflare-proxied) at the
+# ingress-nginx controller's external IP:
+#   kubectl --context hmu get svc \
+#     kube-system-ingress-helm-0a4ab873-nginx-ingress-controller -n kube-system \
+#     -o jsonpath='{.status.loadBalancer.ingress[0].ip}'
+#   (was 171.244.198.207 at the time this was written — reconfirm, don't
+#   hardcode trust in this comment. Note: an older IP 171.244.198.7 was
+#   released when the Bitnami ingress release was recreated.)
+#
+# No `path` rewriting — Kong does its own path-based routing from
+# manifests/kong-declarative/base.yaml + MongoDB customers.
+#
+# TLS: Cloudflare Origin CA cert in certs/cloudflare/ covers *.bkademy.vn.
+# Create the Secret once (gitignored PEM files — never commit):
+#   kubectl create secret tls hmu-gateway-bkademy-vn-tls -n kong \
+#     --cert=certs/cloudflare/cert.pem --key=certs/cloudflare/private.key
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: kong-proxy-ingress-hmu
+  namespace: kong
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: 10m
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: ["hmu-gateway.bkademy.vn"]
+      secretName: hmu-gateway-bkademy-vn-tls
+  rules:
+    - host: hmu-gateway.bkademy.vn
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: kong-kong-proxy
+                port:
+                  number: 80
