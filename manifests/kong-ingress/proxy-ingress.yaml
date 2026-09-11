@@ -45,8 +45,20 @@ spec:
   tls:
     - hosts: ["gateway.bkademy.vn"]
       secretName: gateway-bkademy-vn-tls
+    - hosts: ["ehust-gateway.hust.edu.vn"]
+      secretName: hust-ssl-2026
   rules:
     - host: gateway.bkademy.vn
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: kong-kong-proxy
+                port:
+                  number: 80
+    - host: ehust-gateway.hust.edu.vn
       http:
         paths:
           - path: /
