@@ -17,7 +17,11 @@ Mongo document shape, db `gateway-routing`, collection `customers`:
       "upstream": {
         "protocol": "https",
         "host": "e.uhd.edu.vn",
-        "port": 443
+        "port": 443,
+        "path": "/api/app/v2"    # optional base path prepended to every route's
+                                  # path below (e.g. route "/foo" -> upstream
+                                  # "/api/app/v2/foo"); omit when the upstream
+                                  # has no shared path prefix
       },
       "auth": {
         "apiKey": "uhd-key-changeme"          # what the CLIENT sends Kong (key-auth),
@@ -30,6 +34,11 @@ Mongo document shape, db `gateway-routing`, collection `customers`:
           "path": "/ds-search",
           "stripPath": false,
           "preserveHost": false,
+          "methods": ["GET"],                  # optional; omit to match any method. Required
+                                                # whenever two routes on the same customer share
+                                                # a "path" (Kong route matching has no other way
+                                                # to disambiguate them, and will misroute or
+                                                # refuse to load otherwise)
           "upstreamAuthHeader": {               # optional; Kong injects this header
             "name": "Authorization",            # upstream for this route only
             "value": "Bearer BKA1234587@"
@@ -107,6 +116,8 @@ def customer_to_entities(doc: dict) -> tuple[dict, dict]:
             "strip_path": route_cfg.get("stripPath", False),
             "preserve_host": route_cfg.get("preserveHost", False),
         }
+        if route_cfg.get("methods"):
+            kong_route["methods"] = route_cfg["methods"]
         if header:
             kong_route["plugins"] = [_auth_header_plugin(header)]
         kong_routes.append(kong_route)
@@ -116,7 +127,7 @@ def customer_to_entities(doc: dict) -> tuple[dict, dict]:
 
     service = {
         "name": name,
-        "url": f"{upstream['protocol']}://{upstream['host']}:{upstream.get('port', 443)}",
+        "url": f"{upstream['protocol']}://{upstream['host']}:{upstream.get('port', 443)}{upstream.get('path', '')}",
         "routes": kong_routes,
         "plugins": [{"name": "key-auth", "config": {"key_names": ["apikey"]}}],
     }
