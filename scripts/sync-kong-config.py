@@ -26,6 +26,7 @@ Mongo document shape, db `gateway-routing`, collection `customers`:
       "routes": [                              # one customer can expose many routes;
         {                                      # each becomes its own Kong route
           "id": "ds-search",                   # -> Kong route name customer-<slug>-<id>
+          "enabled": true,                     # false = omit this route from Kong config
           "path": "/ds-search",
           "stripPath": false,
           "preserveHost": false,
@@ -88,13 +89,16 @@ def customer_to_entities(doc: dict) -> tuple[dict, dict]:
     Kong declarative entities, name-spaced as customer-<slug>. A customer can
     expose multiple routes (doc["routes"]), each becoming its own Kong route
     under the shared service/consumer; each route may set its own
-    upstreamAuthHeader (no customer-level default)."""
+    upstreamAuthHeader (no customer-level default). Routes with
+    enabled=false are skipped (missing/true counts as enabled)."""
     slug = doc["_id"]
     name = f"customer-{slug}"
     upstream = doc["upstream"]
 
     kong_routes = []
     for route_cfg in doc["routes"]:
+        if route_cfg.get("enabled") is False:
+            continue
         route_id = route_cfg["id"]
         header = route_cfg.get("upstreamAuthHeader")
         kong_route = {
@@ -106,6 +110,9 @@ def customer_to_entities(doc: dict) -> tuple[dict, dict]:
         if header:
             kong_route["plugins"] = [_auth_header_plugin(header)]
         kong_routes.append(kong_route)
+
+    if not kong_routes:
+        raise ValueError("no enabled routes")
 
     service = {
         "name": name,
@@ -141,6 +148,9 @@ def build_config() -> dict:
             service, consumer = customer_to_entities(doc)
         except KeyError as e:
             skipped.append((doc.get("_id", "<unknown>"), f"missing field {e}"))
+            continue
+        except ValueError as e:
+            skipped.append((doc.get("_id", "<unknown>"), str(e)))
             continue
         config["services"].append(service)
         config["consumers"].append(consumer)

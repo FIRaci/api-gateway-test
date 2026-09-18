@@ -269,8 +269,7 @@ dashboard to import.
 
 # Kong API Development
 - Run scripts/deploy-local.sh to start minikube container
-- kubectl get secret kong-sync-mongo -n kong || \
-kubectl create secret generic kong-sync-mongo -n kong --from-literal=uri='<your mongo uri>'
+- Start sync jobs: kubectl create job --from=cronjob/kong-config-sync kong-config-sync-manual -n kong
 
 kubectl -n monitoring port-forward svc/prometheus-grafana 3000:80
 kubectl -n monitoring get secret prometheus-grafana -o jsonpath='{.data.admin-password}' | base64 -d

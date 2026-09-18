@@ -1,0 +1,12 @@
+version: '3'
+services:
+  web:
+    image: 27.71.230.215:5000/uni-erp/apigateway/customer-manager-$ARTIFACT:latest
+    build:
+      context: .
+      dockerfile: Dockerfile.path
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      - NODE_ENV=production
+    restart: always

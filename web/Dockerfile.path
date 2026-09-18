@@ -1,0 +1,27 @@
+# Stage 1: Build
+FROM node:20.19.5-alpine AS build
+
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --network-timeout 500000
+
+COPY . .
+RUN npm run build
+
+# Stage 2: Production
+FROM node:20.19.5-alpine AS runner
+WORKDIR /app
+
+COPY --from=build /app/dist/ ./dist/
+# Runtime config from ./deploy.sh (<env> → .env.production.local)
+COPY --from=build /app/.env.production.local ./.env
+COPY server ./server
+COPY runBase/package.json .
+COPY runBase/index.js .
+RUN npm install --omit=dev --prefer-offline && npm cache clean --force
+
+ENV NODE_ENV=production
+ENV PORT=80
+
+EXPOSE 80
+CMD ["node", "index.js"]
