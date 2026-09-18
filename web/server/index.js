@@ -133,6 +133,7 @@ function normalizeCustomer(body, id) {
       protocol: body.upstream.protocol,
       host: body.upstream.host,
       port: Number(body.upstream.port || (body.upstream.protocol === 'http' ? 80 : 443)),
+      ...(body.upstream.path ? { path: String(body.upstream.path) } : {}),
     },
     auth: { apiKey: body.auth.apiKey },
     routes: body.routes.map((route) => {
@@ -142,6 +143,9 @@ function normalizeCustomer(body, id) {
         enabled: route.enabled !== false,
         stripPath: false,
         preserveHost: false,
+      }
+      if (Array.isArray(route.methods) && route.methods.length) {
+        normalized.methods = route.methods.map((m) => String(m).trim().toUpperCase()).filter(Boolean)
       }
       if (route.upstreamAuthHeader?.name && route.upstreamAuthHeader?.value) {
         normalized.upstreamAuthHeader = {

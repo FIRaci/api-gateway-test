@@ -4,6 +4,7 @@ const emptyRoute = () => ({
   id: '',
   path: '',
   enabled: true,
+  methods: '',
   upstreamAuthHeader: { name: '', value: '' },
 })
 
@@ -40,7 +41,7 @@ export function emptyCustomer() {
   return {
     _id: '',
     enabled: true,
-    upstream: { protocol: 'https', host: '', port: 443 },
+    upstream: { protocol: 'https', host: '', port: 443, path: '' },
     auth: { apiKey: '' },
     routes: [emptyRoute()],
     rateLimit: { minute: '', policy: 'local' },
@@ -55,12 +56,14 @@ export function customerToForm(customer) {
       protocol: customer.upstream?.protocol || 'https',
       host: customer.upstream?.host || '',
       port: customer.upstream?.port ?? 443,
+      path: customer.upstream?.path || '',
     },
     auth: { apiKey: customer.auth?.apiKey || '' },
     routes: (customer.routes?.length ? customer.routes : [emptyRoute()]).map((r) => ({
       id: r.id || '',
       path: r.path || '',
       enabled: r.enabled !== false,
+      methods: (r.methods || []).join(', '),
       upstreamAuthHeader: {
         name: r.upstreamAuthHeader?.name || '',
         value: r.upstreamAuthHeader?.value || '',
@@ -81,6 +84,7 @@ export function formToPayload(form) {
       protocol: form.upstream.protocol,
       host: form.upstream.host.trim(),
       port: Number(form.upstream.port) || 443,
+      ...(form.upstream.path.trim() ? { path: form.upstream.path.trim() } : {}),
     },
     auth: { apiKey: form.auth.apiKey },
     routes: assignUniqueRouteIds(form.routes).map((r) => {
@@ -90,6 +94,13 @@ export function formToPayload(form) {
         enabled: r.enabled !== false,
         stripPath: false,
         preserveHost: false,
+      }
+      const methods = String(r.methods || '')
+        .split(',')
+        .map((m) => m.trim().toUpperCase())
+        .filter(Boolean)
+      if (methods.length) {
+        route.methods = methods
       }
       if (r.upstreamAuthHeader.name && r.upstreamAuthHeader.value) {
         route.upstreamAuthHeader = {
@@ -218,6 +229,16 @@ export default function CustomerForm({
           />
         </label>
         <label>
+          Upstream base path (optional)
+          <input
+            value={form.upstream.path}
+            onChange={(e) => update('upstream.path', e.target.value)}
+            disabled={busy}
+            placeholder="/api/app/v2"
+            title="Prepended to every route's path below when forwarding to upstream, e.g. route &quot;/foo&quot; -> upstream &quot;/api/app/v2/foo&quot;. Leave empty when the upstream has no shared path prefix."
+          />
+        </label>
+        <label>
           Client API key (key-auth)
           <input
             value={form.auth.apiKey}
@@ -263,6 +284,7 @@ export default function CustomerForm({
             <thead>
               <tr>
                 <th>Path</th>
+                <th>Methods</th>
                 <th>Upstream auth header name</th>
                 <th>Upstream auth header value</th>
                 <th>Actions</th>
@@ -280,6 +302,15 @@ export default function CustomerForm({
                         required
                         disabled={busy}
                         placeholder="/ds-search"
+                      />
+                    </td>
+                    <td>
+                      <input
+                        value={route.methods}
+                        onChange={(e) => updateRoute(i, 'methods', e.target.value)}
+                        disabled={busy}
+                        placeholder="GET, POST"
+                        title="Comma-separated HTTP methods. Leave empty to match any method. Required whenever two routes on this customer share the same path — Kong has no other way to tell them apart."
                       />
                     </td>
                     <td>
