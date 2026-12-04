@@ -112,6 +112,9 @@ function validateCustomer(body, { requireId = true } = {}) {
     }
   }
   if (!body.upstream?.host) errors.push('upstream.host is required')
+  else if (/[/:?#]/.test(String(body.upstream.host))) {
+    errors.push('upstream.host must be a bare hostname (no scheme, port or path)')
+  }
   if (!body.upstream?.protocol) errors.push('upstream.protocol is required')
   if (!body.auth?.apiKey) errors.push('auth.apiKey is required')
   if (!Array.isArray(body.routes) || body.routes.length === 0) {
@@ -120,6 +123,26 @@ function validateCustomer(body, { requireId = true } = {}) {
     body.routes.forEach((route, i) => {
       if (!route.id) errors.push(`routes[${i}].id is required`)
       if (!route.path) errors.push(`routes[${i}].path is required`)
+      const port = route.upstream?.port
+      if (port !== undefined && port !== null && port !== '') {
+        const n = Number(port)
+        if (!Number.isInteger(n) || n < 1 || n > 65535) {
+          errors.push(`routes[${i}].upstream.port must be an integer between 1 and 65535`)
+        }
+      }
+      const proto = route.upstream?.protocol
+      if (proto && proto !== 'http' && proto !== 'https') {
+        errors.push(`routes[${i}].upstream.protocol must be http or https`)
+      }
+      if (/[/:?#]/.test(String(route.upstream?.host || ''))) {
+        errors.push(
+          `routes[${i}].upstream.host must be a bare hostname (no scheme, port or path)`,
+        )
+      }
+      const rpath = route.upstream?.path
+      if (rpath && !String(rpath).startsWith('/')) {
+        errors.push(`routes[${i}].upstream.path must start with /`)
+      }
     })
   }
   return errors
@@ -141,8 +164,25 @@ function normalizeCustomer(body, id) {
         id: route.id,
         path: route.path,
         enabled: route.enabled !== false,
-        stripPath: false,
+        stripPath: route.stripPath === true,
         preserveHost: false,
+      }
+      // Route-level upstream override: any of protocol/host/port/path, each
+      // falling back to the customer value when absent. path "" is kept on
+      // purpose: it means "no base path" rather than "inherit the customer's".
+      const routeProtocol = String(route.upstream?.protocol || '').trim()
+      const routeHost = String(route.upstream?.host || '').trim()
+      const routePort = route.upstream?.port
+      const hasPort = routePort !== undefined && routePort !== null && routePort !== ''
+      const routePath = route.upstream?.path
+      const hasPath = typeof routePath === 'string'
+      if (routeProtocol || routeHost || hasPort || hasPath) {
+        normalized.upstream = {
+          ...(routeProtocol ? { protocol: routeProtocol } : {}),
+          ...(routeHost ? { host: routeHost } : {}),
+          ...(hasPort ? { port: Number(routePort) } : {}),
+          ...(hasPath ? { path: routePath.trim() } : {}),
+        }
       }
       if (Array.isArray(route.methods) && route.methods.length) {
         normalized.methods = route.methods.map((m) => String(m).trim().toUpperCase()).filter(Boolean)

@@ -1,0 +1,83 @@
+# LOCAL-ONLY throwaway MongoDB for scripts/deploy-local.sh, so the Kong config
+# sync (manifests/kong-sync/cronjob.yaml) has a `customers` collection to read
+# on minikube. No auth, no persistence (emptyDir) — never apply this to a real
+# cluster. deploy-local.sh points the kong-sync-mongo Secret at it, unless you
+# pass your own MONGO_URI (e.g. a real dev Mongo) instead.
+#
+# The init script seeds one sample customer ("local-demo") that routes
+# /local-demo -> the in-cluster demo-app, so customer routing can be tested
+# with no external upstream:
+#   curl -H 'apikey: local-demo-key' http://127.0.0.1:8000/local-demo/get
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mongo-local-seed
+  namespace: kong
+data:
+  seed.js: |
+    db = db.getSiblingDB("gateway-routing");
+    db.customers.insertOne({
+      _id: "local-demo",
+      enabled: true,
+      upstream: { protocol: "http", host: "demo-app.demo.svc.cluster.local", port: 80 },
+      auth: { apiKey: "local-demo-key" },
+      routes: [
+        { id: "httpbin", enabled: true, path: "/local-demo", stripPath: true, preserveHost: false }
+      ],
+      rateLimit: { minute: 60, policy: "local" }
+    });
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mongo-local
+  namespace: kong
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mongo-local
+  template:
+    metadata:
+      labels:
+        app: mongo-local
+    spec:
+      containers:
+        - name: mongo
+          image: mongo:7
+          ports:
+            - containerPort: 27017
+          readinessProbe:
+            exec:
+              command: ["mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /data/db
+            - name: seed
+              mountPath: /docker-entrypoint-initdb.d
+      volumes:
+        - name: data
+          emptyDir: {}
+        - name: seed
+          configMap:
+            name: mongo-local-seed
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongo-local
+  namespace: kong
+spec:
+  selector:
+    app: mongo-local
+  ports:
+    - port: 27017
+      targetPort: 27017

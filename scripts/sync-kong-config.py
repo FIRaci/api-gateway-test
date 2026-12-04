@@ -34,6 +34,18 @@ Mongo document shape, db `gateway-routing`, collection `customers`:
           "path": "/ds-search",
           "stripPath": false,
           "preserveHost": false,
+          "upstream": {                         # optional; per-field override of the
+            "protocol": "https",                # customer-level upstream above. Any key may
+            "host": "search.uhd.edu.vn",        # be omitted to fall back to the customer
+            "port": 8443,                       # value ("path": "" means no base path). A
+            "path": "/db-api/api/test"          # route whose effective upstream differs from
+          },                                    # the customer's gets its own Kong service,
+                                                # customer-<slug>-<id> (Kong binds the upstream
+                                                # to a service, not a route). "host" must be a
+                                                # bare hostname: no scheme, port or path.
+                                                # With stripPath: true and a "path", a request
+                                                # to exactly the route path is forwarded to
+                                                # exactly <protocol>://<host>:<port><path>
           "methods": ["GET"],                  # optional; omit to match any method. Required
                                                 # whenever two routes on the same customer share
                                                 # a "path" (Kong route matching has no other way
@@ -93,18 +105,46 @@ def _auth_header_plugin(header: dict) -> dict:
     }
 
 
-def customer_to_entities(doc: dict) -> tuple[dict, dict]:
-    """Render one Mongo customer document into a (service, consumer) pair of
-    Kong declarative entities, name-spaced as customer-<slug>. A customer can
-    expose multiple routes (doc["routes"]), each becoming its own Kong route
-    under the shared service/consumer; each route may set its own
-    upstreamAuthHeader (no customer-level default). Routes with
+def customer_to_entities(doc: dict) -> tuple[list[dict], dict]:
+    """Render one Mongo customer document into Kong declarative entities:
+    a list of services plus one consumer, name-spaced as customer-<slug>.
+    A customer can expose multiple routes (doc["routes"]); each becomes its
+    own Kong route. Routes that use the customer-level upstream host/port
+    share the customer-<slug> service; a route whose own "upstream" sets a
+    different host and/or port (each falling back to the customer value when
+    omitted) goes on a dedicated customer-<slug>-<route id> service, since
+    Kong binds the upstream to a service rather than a route. Each route may
+    set its own upstreamAuthHeader (no customer-level default). Routes with
     enabled=false are skipped (missing/true counts as enabled)."""
     slug = doc["_id"]
     name = f"customer-{slug}"
     upstream = doc["upstream"]
+    default_target = (
+        upstream["protocol"],
+        upstream["host"],
+        upstream.get("port", 443),
+        upstream.get("path", ""),
+    )
 
-    kong_routes = []
+    def service_entity(service_name: str, target: tuple, routes: list[dict]) -> dict:
+        protocol, host, port, path = target
+        # A host carrying a scheme, port or path (e.g. "e.hust.edu.vn/db-api")
+        # would silently produce a wrong URL like http://host/path:port —
+        # reject it so the customer gets skipped with a clear reason instead.
+        if any(c in str(host) for c in "/:?#"):
+            raise ValueError(
+                f"service {service_name}: upstream host {host!r} must be a bare hostname "
+                "(put the scheme in 'protocol', the port in 'port', the path in 'path')"
+            )
+        return {
+            "name": service_name,
+            "url": f"{protocol}://{host}:{port}{path}",
+            "routes": routes,
+            "plugins": [{"name": "key-auth", "config": {"key_names": ["apikey"]}}],
+        }
+
+    default_routes = []
+    override_services = []
     for route_cfg in doc["routes"]:
         if route_cfg.get("enabled") is False:
             continue
@@ -120,17 +160,38 @@ def customer_to_entities(doc: dict) -> tuple[dict, dict]:
             kong_route["methods"] = route_cfg["methods"]
         if header:
             kong_route["plugins"] = [_auth_header_plugin(header)]
-        kong_routes.append(kong_route)
 
-    if not kong_routes:
+        route_upstream = route_cfg.get("upstream") or {}
+        protocol = route_upstream.get("protocol") or default_target[0]
+        target = (
+            protocol,
+            route_upstream.get("host") or default_target[1],
+            # A route that switches protocol without naming a port gets that
+            # protocol's default port, not the customer's (e.g. https -> 443,
+            # not the customer's http :4011).
+            route_upstream.get("port")
+            or (default_target[2] if protocol == default_target[0]
+                else (443 if protocol == "https" else 80)),
+            route_upstream.get("path", default_target[3]),
+        )
+        if target == default_target:
+            default_routes.append(kong_route)
+        else:
+            try:
+                override_services.append(
+                    service_entity(f"{name}-{route_id}", target, [kong_route])
+                )
+            except ValueError as e:
+                # Only this route is broken; keep the customer's other routes up.
+                print(f"  ! skipping route '{slug}/{route_id}': {e}", file=sys.stderr)
+
+    if not default_routes and not override_services:
         raise ValueError("no enabled routes")
 
-    service = {
-        "name": name,
-        "url": f"{upstream['protocol']}://{upstream['host']}:{upstream.get('port', 443)}{upstream.get('path', '')}",
-        "routes": kong_routes,
-        "plugins": [{"name": "key-auth", "config": {"key_names": ["apikey"]}}],
-    }
+    services = []
+    if default_routes:
+        services.append(service_entity(name, default_target, default_routes))
+    services.extend(override_services)
 
     consumer = {
         "username": slug,
@@ -139,7 +200,7 @@ def customer_to_entities(doc: dict) -> tuple[dict, dict]:
     if doc.get("rateLimit"):
         consumer["plugins"] = [{"name": "rate-limiting", "config": doc["rateLimit"]}]
 
-    return service, consumer
+    return services, consumer
 
 
 def build_config() -> dict:
@@ -156,14 +217,14 @@ def build_config() -> dict:
     skipped = []
     for doc in customers:
         try:
-            service, consumer = customer_to_entities(doc)
+            services, consumer = customer_to_entities(doc)
         except KeyError as e:
             skipped.append((doc.get("_id", "<unknown>"), f"missing field {e}"))
             continue
         except ValueError as e:
             skipped.append((doc.get("_id", "<unknown>"), str(e)))
             continue
-        config["services"].append(service)
+        config["services"].extend(services)
         config["consumers"].append(consumer)
 
     if skipped:

@@ -4,6 +4,13 @@
   padding: 2rem 1.25rem 4rem;
 }
 
+/* Create/Edit customer: use the full window width for the form */
+.app-wide {
+  max-width: none;
+  padding-left: 2rem;
+  padding-right: 2rem;
+}
+
 .login-page {
   min-height: 100vh;
   display: grid;
@@ -305,4 +312,22 @@ select:disabled {
   label.checkbox {
     padding-top: 0.25rem;
   }
+}
+
+.form-group {
+  margin: 0;
+  padding: 0.9rem 1rem 1.1rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.form-group legend {
+  padding: 0 0.4rem;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.form-group .group-hint {
+  margin: 0 0 0.75rem;
+  font-size: 0.82rem;
 }

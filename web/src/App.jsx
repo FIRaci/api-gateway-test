@@ -3,6 +3,7 @@ import {
   clearToken,
   createCustomer,
   deleteCustomer,
+  getCustomer,
   getToken,
   listCustomers,
   login,
@@ -15,6 +16,27 @@ import CustomerForm, { customerToForm, emptyCustomer } from './CustomerForm'
 import Login from './Login'
 import './App.css'
 
+// Vite BASE_URL is "/" locally and "/gateway/" behind the LB path prefix.
+const BASE_PATH = import.meta.env.BASE_URL.replace(/\/+$/, '')
+
+function parseRoute(pathname) {
+  let p = pathname
+  if (BASE_PATH && (p === BASE_PATH || p.startsWith(`${BASE_PATH}/`))) {
+    p = p.slice(BASE_PATH.length)
+  }
+  p = p.replace(/\/+$/, '') || '/'
+  if (p === '/new') return { mode: 'create', id: null }
+  const m = p.match(/^\/customer\/([^/]+)$/)
+  if (m) return { mode: 'edit', id: decodeURIComponent(m[1]) }
+  return { mode: 'list', id: null }
+}
+
+function routeToPath(mode, id) {
+  if (mode === 'create') return `${BASE_PATH}/new`
+  if (mode === 'edit') return `${BASE_PATH}/customer/${encodeURIComponent(id)}`
+  return `${BASE_PATH}/`
+}
+
 export default function App() {
   const [user, setUser] = useState(null)
   const [authChecking, setAuthChecking] = useState(Boolean(getToken()))
@@ -22,9 +44,51 @@ export default function App() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [busyId, setBusyId] = useState(null)
-  const [mode, setMode] = useState('list') // list | create | edit
+  const [route, setRoute] = useState(() => parseRoute(window.location.pathname))
   const [editing, setEditing] = useState(null)
+  const [editLoading, setEditLoading] = useState(false)
   const [formBusy, setFormBusy] = useState(false)
+  const mode = route.mode // list | create | edit
+
+  const navigate = useCallback((nextMode, id = null, { replace = false } = {}) => {
+    const path = routeToPath(nextMode, id)
+    if (path !== window.location.pathname) {
+      window.history[replace ? 'replaceState' : 'pushState'](null, '', path)
+    }
+    setRoute({ mode: nextMode, id })
+  }, [])
+
+  useEffect(() => {
+    const onPop = () => setRoute(parseRoute(window.location.pathname))
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+
+  // Load the customer being edited from the URL (also on page refresh).
+  useEffect(() => {
+    if (!user || route.mode !== 'edit') return
+    let cancelled = false
+    setEditLoading(true)
+    setError('')
+    getCustomer(route.id)
+      .then((doc) => {
+        if (!cancelled) setEditing(doc)
+      })
+      .catch((err) => {
+        if (cancelled) return
+        if (err.status === 401) setUser(null)
+        else {
+          setEditing(null)
+          setError(err.status === 404 ? `Customer "${route.id}" not found` : err.message)
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setEditLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [user, route.mode, route.id])
 
   useEffect(() => {
     let cancelled = false
@@ -74,14 +138,13 @@ export default function App() {
     setToken(result.token)
     setUser({ username: result.username, expiresAt: result.expiresAt })
     setError('')
-    setMode('list')
   }
 
   function handleLogout() {
     clearToken()
     setUser(null)
     setCustomers([])
-    setMode('list')
+    navigate('list', null, { replace: true })
     setEditing(null)
     setError('')
   }
@@ -91,8 +154,7 @@ export default function App() {
     setError('')
     try {
       await createCustomer(payload)
-      setMode('list')
-      setEditing(null)
+      navigate('list')
       await refresh()
     } catch (err) {
       if (err.status === 401) setUser(null)
@@ -107,8 +169,7 @@ export default function App() {
     setError('')
     try {
       await updateCustomer(editing._id, payload)
-      setMode('list')
-      setEditing(null)
+      navigate('list')
       await refresh()
     } catch (err) {
       if (err.status === 401) setUser(null)
@@ -162,7 +223,7 @@ export default function App() {
   }
 
   return (
-    <div className="app">
+    <div className={mode === 'list' ? 'app' : 'app app-wide'}>
       <header className="header">
         <div>
           <p className="eyebrow">Kong API Gateway</p>
@@ -174,9 +235,8 @@ export default function App() {
             <button
               className="btn primary"
               onClick={() => {
-                setEditing(null)
-                setMode('create')
                 setError('')
+                navigate('create')
               }}
             >
               New customer
@@ -197,25 +257,31 @@ export default function App() {
             initial={emptyCustomer()}
             isNew
             busy={formBusy}
-            onCancel={() => setMode('list')}
+            onCancel={() => navigate('list')}
             onSubmit={handleCreate}
           />
         </section>
       )}
 
-      {mode === 'edit' && editing && (
+      {mode === 'edit' && (
         <section className="panel">
-          <h2>Edit customer: {editing._id}</h2>
-          <CustomerForm
-            initial={customerToForm(editing)}
-            isNew={false}
-            busy={formBusy}
-            onCancel={() => {
-              setMode('list')
-              setEditing(null)
-            }}
-            onSubmit={handleUpdate}
-          />
+          <h2>Edit customer: {route.id}</h2>
+          {editing && editing._id === route.id ? (
+            <CustomerForm
+              key={editing._id}
+              initial={customerToForm(editing)}
+              isNew={false}
+              busy={formBusy}
+              onCancel={() => navigate('list')}
+              onSubmit={handleUpdate}
+            />
+          ) : editLoading ? (
+            <p className="muted">Loading customer…</p>
+          ) : (
+            <button className="btn secondary" onClick={() => navigate('list')}>
+              Back
+            </button>
+          )}
         </section>
       )}
 
@@ -243,6 +309,9 @@ export default function App() {
                     const upstream = c.upstream
                       ? `${c.upstream.protocol}://${c.upstream.host}:${c.upstream.port ?? 443}`
                       : '—'
+                    const overrides = (c.routes || []).filter(
+                      (r) => r.upstream && Object.keys(r.upstream).length > 0,
+                    ).length
                     return (
                       <tr key={c._id} className={enabled ? '' : 'disabled-row'}>
                         <td>
@@ -253,7 +322,14 @@ export default function App() {
                             {enabled ? 'enabled' : 'disabled'}
                           </span>
                         </td>
-                        <td className="mono">{upstream}</td>
+                        <td className="mono">
+                          {upstream}
+                          {overrides > 0 && (
+                            <div className="muted">
+                              +{overrides} route{overrides > 1 ? 's' : ''} with own upstream
+                            </div>
+                          )}
+                        </td>
                         <td>
                           {c.rateLimit?.minute != null
                             ? `${c.rateLimit.minute}/min`
@@ -264,9 +340,8 @@ export default function App() {
                             className="btn secondary small"
                             disabled={busyId === c._id}
                             onClick={() => {
-                              setEditing(c)
-                              setMode('edit')
                               setError('')
+                              navigate('edit', c._id)
                             }}
                           >
                             Edit

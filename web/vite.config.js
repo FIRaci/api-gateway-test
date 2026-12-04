@@ -12,7 +12,8 @@ export default defineConfig(({ mode }) => {
       port: 5173,
       proxy: {
         '/api': {
-          target: 'http://localhost:3001',
+          // Override when 3001 is taken locally, e.g. API_TARGET=http://localhost:3002
+          target: env.API_TARGET || 'http://localhost:3001',
           changeOrigin: true,
         },
       },

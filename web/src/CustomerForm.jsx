@@ -5,8 +5,48 @@ const emptyRoute = () => ({
   path: '',
   enabled: true,
   methods: '',
+  upstreamUrl: '',
   upstreamAuthHeader: { name: '', value: '' },
 })
+
+// Route-level upstream override <-> the single "Upstream URL" form field.
+// Accepts a full URL ("https://e.hust.edu.vn/db-api/api/test") or, as
+// before, a bare "host", "host:port" or ":port" that inherits the
+// customer's protocol and base path.
+function routeUpstreamToUrl(up) {
+  if (!up) return ''
+  const hostPort = `${up.host || ''}${up.port ? `:${up.port}` : ''}`
+  return up.protocol ? `${up.protocol}://${hostPort}${up.path || ''}` : hostPort
+}
+
+function parseRouteUpstreamUrl(raw) {
+  const value = String(raw || '').trim()
+  if (!value) return null
+  if (value.includes('://')) {
+    try {
+      const url = new URL(value)
+      const protocol = url.protocol.replace(/:$/, '')
+      const path = url.pathname.replace(/\/+$/, '')
+      return {
+        protocol,
+        host: url.hostname,
+        // Always explicit: otherwise the route would inherit the customer's
+        // port, e.g. https on the customer's http :4011.
+        port: Number(url.port) || (protocol === 'http' ? 80 : 443),
+        // Always explicit too ("" = no base path, not "inherit").
+        path,
+      }
+    } catch {
+      return { host: value } // server rejects it with a clear message
+    }
+  }
+  const m = value.match(/^([^:]*)(?::(\d+))?$/)
+  if (!m) return { host: value }
+  return {
+    ...(m[1] ? { host: m[1] } : {}),
+    ...(m[2] ? { port: Number(m[2]) } : {}),
+  }
+}
 
 function slugifyPath(path) {
   const slug = String(path || '')
@@ -64,6 +104,7 @@ export function customerToForm(customer) {
       path: r.path || '',
       enabled: r.enabled !== false,
       methods: (r.methods || []).join(', '),
+      upstreamUrl: routeUpstreamToUrl(r.upstream),
       upstreamAuthHeader: {
         name: r.upstreamAuthHeader?.name || '',
         value: r.upstreamAuthHeader?.value || '',
@@ -88,11 +129,14 @@ export function formToPayload(form) {
     },
     auth: { apiKey: form.auth.apiKey },
     routes: assignUniqueRouteIds(form.routes).map((r) => {
+      const upstream = parseRouteUpstreamUrl(r.upstreamUrl)
       const route = {
         id: r.id,
         path: r.path.trim(),
         enabled: r.enabled !== false,
-        stripPath: false,
+        // A route whose URL override has its own path is forwarded to exactly
+        // that URL: strip the route path instead of appending it.
+        stripPath: Boolean(upstream?.path),
         preserveHost: false,
       }
       const methods = String(r.methods || '')
@@ -102,6 +146,7 @@ export function formToPayload(form) {
       if (methods.length) {
         route.methods = methods
       }
+      if (upstream) route.upstream = upstream
       if (r.upstreamAuthHeader.name && r.upstreamAuthHeader.value) {
         route.upstreamAuthHeader = {
           name: r.upstreamAuthHeader.name.trim(),
@@ -199,46 +244,6 @@ export default function CustomerForm({
           Enabled
         </label>
         <label>
-          Upstream protocol
-          <select
-            value={form.upstream.protocol}
-            onChange={(e) => update('upstream.protocol', e.target.value)}
-            disabled={busy}
-          >
-            <option value="https">https</option>
-            <option value="http">http</option>
-          </select>
-        </label>
-        <label>
-          Upstream host
-          <input
-            value={form.upstream.host}
-            onChange={(e) => update('upstream.host', e.target.value)}
-            required
-            disabled={busy}
-            placeholder="e.uhd.edu.vn"
-          />
-        </label>
-        <label>
-          Upstream port
-          <input
-            type="number"
-            value={form.upstream.port}
-            onChange={(e) => update('upstream.port', e.target.value)}
-            disabled={busy}
-          />
-        </label>
-        <label>
-          Upstream base path (optional)
-          <input
-            value={form.upstream.path}
-            onChange={(e) => update('upstream.path', e.target.value)}
-            disabled={busy}
-            placeholder="/api/app/v2"
-            title="Prepended to every route's path below when forwarding to upstream, e.g. route &quot;/foo&quot; -> upstream &quot;/api/app/v2/foo&quot;. Leave empty when the upstream has no shared path prefix."
-          />
-        </label>
-        <label>
           Client API key (key-auth)
           <input
             value={form.auth.apiKey}
@@ -272,6 +277,55 @@ export default function CustomerForm({
         </label>
       </div>
 
+      <fieldset className="form-group">
+        <legend>Default upstream</legend>
+        <p className="muted group-hint">
+          Used by every route unless a route overrides its host or port.
+        </p>
+        <div className="form-grid">
+          <label>
+            Protocol
+            <select
+              value={form.upstream.protocol}
+              onChange={(e) => update('upstream.protocol', e.target.value)}
+              disabled={busy}
+            >
+              <option value="https">https</option>
+              <option value="http">http</option>
+            </select>
+          </label>
+          <label>
+            Host
+            <input
+              value={form.upstream.host}
+              onChange={(e) => update('upstream.host', e.target.value)}
+              required
+              disabled={busy}
+              placeholder="e.uhd.edu.vn"
+            />
+          </label>
+          <label>
+            Port
+            <input
+              type="number"
+              value={form.upstream.port}
+              onChange={(e) => update('upstream.port', e.target.value)}
+              disabled={busy}
+            />
+          </label>
+          <label>
+            Base path (optional)
+            <input
+              value={form.upstream.path}
+              onChange={(e) => update('upstream.path', e.target.value)}
+              disabled={busy}
+              placeholder="/api/app/v2"
+              title="Prepended to every route's path below when forwarding to upstream, e.g. route &quot;/foo&quot; -> upstream &quot;/api/app/v2/foo&quot;. Leave empty when the upstream has no shared path prefix."
+            />
+          </label>
+        </div>
+      </fieldset>
+
       <div className="routes-block">
         <div className="routes-header">
           <h3>Routes</h3>
@@ -285,6 +339,7 @@ export default function CustomerForm({
               <tr>
                 <th>Path</th>
                 <th>Methods</th>
+                <th>Upstream URL override</th>
                 <th>Upstream auth header name</th>
                 <th>Upstream auth header value</th>
                 <th>Actions</th>
@@ -311,6 +366,15 @@ export default function CustomerForm({
                         disabled={busy}
                         placeholder="GET, POST"
                         title="Comma-separated HTTP methods. Leave empty to match any method. Required whenever two routes on this customer share the same path — Kong has no other way to tell them apart."
+                      />
+                    </td>
+                    <td>
+                      <input
+                        value={route.upstreamUrl}
+                        onChange={(e) => updateRoute(i, 'upstreamUrl', e.target.value)}
+                        disabled={busy}
+                        placeholder="customer default"
+                        title="Optional. Leave empty to use the customer's default upstream. A full URL such as https://e.hust.edu.vn/db-api/api/test forwards this route to exactly that URL. A bare host or host:port overrides only the host/port and keeps the customer's protocol and base path."
                       />
                     </td>
                     <td>
@@ -361,7 +425,7 @@ export default function CustomerForm({
 
       <div className="form-actions">
         <button type="button" className="btn secondary" onClick={onCancel} disabled={busy}>
-          Cancel
+          Back
         </button>
         <button type="submit" className="btn primary" disabled={busy}>
           {busy ? 'Saving…' : isNew ? 'Create customer' : 'Save changes'}
