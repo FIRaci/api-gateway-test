@@ -101,6 +101,7 @@ export function customerToForm(customer) {
     auth: { apiKey: customer.auth?.apiKey || '' },
     routes: (customer.routes?.length ? customer.routes : [emptyRoute()]).map((r) => ({
       id: r.id || '',
+      hasDocs: Boolean(r.hasDocs),
       path: r.path || '',
       enabled: r.enabled !== false,
       methods: (r.methods || []).join(', '),
@@ -170,6 +171,7 @@ export default function CustomerForm({
   isNew,
   onSubmit,
   onCancel,
+  onOpenDocs,
   busy,
 }) {
   const [form, setForm] = useState(initial)
@@ -398,6 +400,16 @@ export default function CustomerForm({
                       />
                     </td>
                     <td className="actions">
+                      {!isNew && route.id && onOpenDocs && (
+                        <button
+                          type="button"
+                          className="btn secondary small"
+                          disabled={busy}
+                          onClick={() => onOpenDocs(route.id)}
+                        >
+                          {route.hasDocs ? 'Docs ✓' : 'Docs'}
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="btn secondary small"

@@ -13,6 +13,7 @@ import {
   updateCustomer,
 } from './api'
 import CustomerForm, { customerToForm, emptyCustomer } from './CustomerForm'
+import DocsPage from './docs/DocsPage'
 import Login from './Login'
 import './App.css'
 
@@ -25,14 +26,17 @@ function parseRoute(pathname) {
     p = p.slice(BASE_PATH.length)
   }
   p = p.replace(/\/+$/, '') || '/'
-  if (p === '/new') return { mode: 'create', id: null }
+  if (p === '/new') return { mode: 'create', id: null, routeId: null }
+  const d = p.match(/^\/docs\/([^/]+)\/([^/]+)$/)
+  if (d) return { mode: 'docs', id: decodeURIComponent(d[1]), routeId: decodeURIComponent(d[2]) }
   const m = p.match(/^\/customer\/([^/]+)$/)
-  if (m) return { mode: 'edit', id: decodeURIComponent(m[1]) }
-  return { mode: 'list', id: null }
+  if (m) return { mode: 'edit', id: decodeURIComponent(m[1]), routeId: null }
+  return { mode: 'list', id: null, routeId: null }
 }
 
-function routeToPath(mode, id) {
+function routeToPath(mode, id, routeId) {
   if (mode === 'create') return `${BASE_PATH}/new`
+  if (mode === 'docs') return `${BASE_PATH}/docs/${encodeURIComponent(id)}/${encodeURIComponent(routeId)}`
   if (mode === 'edit') return `${BASE_PATH}/customer/${encodeURIComponent(id)}`
   return `${BASE_PATH}/`
 }
@@ -50,12 +54,12 @@ export default function App() {
   const [formBusy, setFormBusy] = useState(false)
   const mode = route.mode // list | create | edit
 
-  const navigate = useCallback((nextMode, id = null, { replace = false } = {}) => {
-    const path = routeToPath(nextMode, id)
+  const navigate = useCallback((nextMode, id = null, routeId = null, { replace = false } = {}) => {
+    const path = routeToPath(nextMode, id, routeId)
     if (path !== window.location.pathname) {
       window.history[replace ? 'replaceState' : 'pushState'](null, '', path)
     }
-    setRoute({ mode: nextMode, id })
+    setRoute({ mode: nextMode, id, routeId })
   }, [])
 
   useEffect(() => {
@@ -144,7 +148,7 @@ export default function App() {
     clearToken()
     setUser(null)
     setCustomers([])
-    navigate('list', null, { replace: true })
+    navigate('list', null, null, { replace: true })
     setEditing(null)
     setError('')
   }
@@ -210,6 +214,19 @@ export default function App() {
     }
   }
 
+  // Public docs page: readable without login; admins (user set) can import.
+  if (mode === 'docs') {
+    return (
+      <DocsPage
+        key={`${route.id}/${route.routeId}`}
+        id={route.id}
+        routeId={route.routeId}
+        canEdit={Boolean(user)}
+        onBack={() => navigate('edit', route.id)}
+      />
+    )
+  }
+
   if (authChecking) {
     return (
       <div className="app">
@@ -273,6 +290,7 @@ export default function App() {
               isNew={false}
               busy={formBusy}
               onCancel={() => navigate('list')}
+              onOpenDocs={(routeId) => navigate('docs', editing._id, routeId)}
               onSubmit={handleUpdate}
             />
           ) : editLoading ? (

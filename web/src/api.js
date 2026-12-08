@@ -67,5 +67,17 @@ export const setCustomerEnabled = (id, enabled) =>
     method: 'PATCH',
     body: JSON.stringify({ enabled }),
   })
+// Docs per route: GET is public (shareable link), PUT/DELETE need the admin token.
+export const getDocs = (id, routeId) =>
+  request(`/docs/${encodeURIComponent(id)}/${encodeURIComponent(routeId)}`)
+export const saveDocs = (id, routeId, docs) =>
+  request(`/customers/${encodeURIComponent(id)}/routes/${encodeURIComponent(routeId)}/docs`, {
+    method: 'PUT',
+    body: JSON.stringify(docs),
+  })
+export const deleteDocs = (id, routeId) =>
+  request(`/customers/${encodeURIComponent(id)}/routes/${encodeURIComponent(routeId)}/docs`, {
+    method: 'DELETE',
+  })
 export const deleteCustomer = (id) =>
   request(`/customers/${encodeURIComponent(id)}`, { method: 'DELETE' })

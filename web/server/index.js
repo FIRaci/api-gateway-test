@@ -6,6 +6,7 @@ import fs from 'fs'
 import { MongoClient } from 'mongodb'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import { validateRouteDocs } from './docs.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 // Prefer already-set process.env (Docker/K8s). Fill gaps from local .env files.
@@ -48,7 +49,7 @@ if (PUBLIC_URL) {
 }
 
 app.use(cors())
-app.use(express.json({ limit: '1mb' }))
+app.use(express.json({ limit: '5mb' }))
 
 const client = new MongoClient(MONGO_URI)
 let collection
@@ -226,12 +227,43 @@ app.get('/api/me', requireAuth, (req, res) => {
   res.json({ username: req.user.username, expiresAt: req.user.expiresAt })
 })
 
+// Docs live on each route (customers[].routes[].docs). Never send them in the
+// customer payloads (can be large) — expose a hasDocs flag instead.
+function stripRouteDocs(customer) {
+  if (!customer) return customer
+  return {
+    ...customer,
+    routes: (customer.routes || []).map(({ docs, ...route }) => ({
+      ...route,
+      hasDocs: Boolean(docs),
+    })),
+  }
+}
+
+// Public: shareable docs page data for ONE route. Never exposes auth.apiKey.
+app.get('/api/docs/:id/:routeId', async (req, res) => {
+  try {
+    const customer = await collection.findOne({ _id: req.params.id })
+    const route = customer?.routes?.find((r) => r.id === req.params.routeId)
+    if (!route?.docs) return res.status(404).json({ error: 'No documentation for this API' })
+    res.json({
+      customerId: customer._id,
+      routeId: route.id,
+      docs: route.docs,
+      updatedAt: route.docsUpdatedAt,
+    })
+  } catch (err) {
+    console.error(err)
+    res.status(500).json({ error: err.message })
+  }
+})
+
 app.use('/api/customers', requireAuth)
 
 app.get('/api/customers', async (_req, res) => {
   try {
     const customers = await collection.find({}).sort({ _id: 1 }).toArray()
-    res.json(customers)
+    res.json(customers.map(stripRouteDocs))
   } catch (err) {
     console.error(err)
     res.status(500).json({ error: err.message })
@@ -242,7 +274,7 @@ app.get('/api/customers/:id', async (req, res) => {
   try {
     const customer = await collection.findOne({ _id: req.params.id })
     if (!customer) return res.status(404).json({ error: 'Customer not found' })
-    res.json(customer)
+    res.json(stripRouteDocs(customer))
   } catch (err) {
     console.error(err)
     res.status(500).json({ error: err.message })
@@ -260,7 +292,7 @@ app.post('/api/customers', async (req, res) => {
 
     const doc = normalizeCustomer(req.body, id)
     await collection.insertOne(doc)
-    res.status(201).json(doc)
+    res.status(201).json(stripRouteDocs(doc))
   } catch (err) {
     console.error(err)
     res.status(500).json({ error: err.message })
@@ -272,17 +304,58 @@ app.put('/api/customers/:id', async (req, res) => {
     const errors = validateCustomer({ ...req.body, _id: req.params.id })
     if (errors.length) return res.status(400).json({ error: errors.join('; ') })
 
+    const existing = await collection.findOne({ _id: req.params.id })
+    if (!existing) return res.status(404).json({ error: 'Customer not found' })
+
     const doc = normalizeCustomer(req.body, req.params.id)
-    const result = await collection.replaceOne({ _id: doc._id }, doc, { upsert: false })
-    if (result.matchedCount === 0) {
-      return res.status(404).json({ error: 'Customer not found' })
-    }
-    res.json(doc)
+    // The form does not edit docs: carry them over by route id, replaceOne would drop them.
+    const oldRoutes = new Map((existing.routes || []).map((r) => [r.id, r]))
+    doc.routes.forEach((route) => {
+      const old = oldRoutes.get(route.id)
+      if (old?.docs) {
+        route.docs = old.docs
+        route.docsUpdatedAt = old.docsUpdatedAt
+      }
+    })
+    await collection.replaceOne({ _id: doc._id }, doc, { upsert: false })
+    res.json(stripRouteDocs(doc))
   } catch (err) {
     console.error(err)
     res.status(500).json({ error: err.message })
   }
 })
+
+app.put('/api/customers/:id/routes/:routeId/docs', async (req, res) => {
+  try {
+    const errors = validateRouteDocs(req.body)
+    if (errors.length) return res.status(400).json({ error: errors.join('; ') })
+    const docsUpdatedAt = new Date().toISOString()
+    const result = await collection.updateOne(
+      { _id: req.params.id, 'routes.id': req.params.routeId },
+      { $set: { 'routes.$.docs': req.body, 'routes.$.docsUpdatedAt': docsUpdatedAt } },
+    )
+    if (result.matchedCount === 0) return res.status(404).json({ error: 'Customer or route not found' })
+    res.json({ ok: true, docsUpdatedAt })
+  } catch (err) {
+    console.error(err)
+    res.status(500).json({ error: err.message })
+  }
+})
+
+app.delete('/api/customers/:id/routes/:routeId/docs', async (req, res) => {
+  try {
+    const result = await collection.updateOne(
+      { _id: req.params.id, 'routes.id': req.params.routeId },
+      { $unset: { 'routes.$.docs': '', 'routes.$.docsUpdatedAt': '' } },
+    )
+    if (result.matchedCount === 0) return res.status(404).json({ error: 'Customer or route not found' })
+    res.status(204).end()
+  } catch (err) {
+    console.error(err)
+    res.status(500).json({ error: err.message })
+  }
+})
+
 
 app.patch('/api/customers/:id/enabled', async (req, res) => {
   try {

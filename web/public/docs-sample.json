@@ -1,0 +1,70 @@
+{
+  "name": "List products",
+  "method": "GET",
+  "path": "/products",
+  "description": "Danh sách hàng hóa, hỗ trợ lọc, sắp xếp và phân trang.",
+  "baseUrl": "http://localhost:8000",
+  "auth": {
+    "in": "header",
+    "name": "apikey",
+    "description": "API key do admin cấp cho khách hàng",
+    "example": "YOUR_API_KEY"
+  },
+  "requiresAuth": true,
+  "query": [
+    { "name": "page", "value": "1", "description": "Số trang (default: 1)" },
+    { "name": "pageSize", "value": "10", "description": "Số item mỗi trang (default: 10, max: 100)" },
+    { "name": "category", "value": "electronics", "description": "Lọc theo nhóm: electronics | accessories | furniture" },
+    { "name": "brand", "value": "", "description": "Lọc theo thương hiệu (Dell, LG, Keychron, ...)" },
+    { "name": "warehouseId", "value": "", "description": "Lọc theo kho: WH-HN-01 | WH-HCM-01 | WH-DN-01" },
+    { "name": "inStock", "value": "true", "description": "true = còn hàng, false = hết hàng" },
+    { "name": "minPrice", "value": "", "description": "Giá tối thiểu (VND)" },
+    { "name": "maxPrice", "value": "", "description": "Giá tối đa (VND)" },
+    { "name": "keyword", "value": "", "description": "Tìm theo tên hoặc SKU" },
+    { "name": "sortBy", "value": "price", "description": "Trường sắp xếp: id | price | stock | name (default: id)" },
+    { "name": "sortOrder", "value": "desc", "description": "asc | desc (default: asc)" }
+  ],
+  "examples": [
+    {
+      "name": "Electronics còn hàng, giá giảm dần",
+      "request": {
+        "query": { "page": "1", "pageSize": "5", "category": "electronics", "inStock": "true", "sortBy": "price", "sortOrder": "desc" }
+      },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json; charset=utf-8", "X-RateLimit-Limit-Minute": "120" },
+        "body": {
+          "page": 1,
+          "pageSize": 5,
+          "total": 2,
+          "totalPages": 1,
+          "items": [
+            { "id": "sp-001", "sku": "LAP-DELL-5530", "name": "Laptop Dell Latitude 5530", "category": "electronics", "brand": "Dell", "price": 22500000, "stock": 15, "warehouseId": "WH-HN-01" },
+            { "id": "sp-002", "sku": "MON-LG-27UP850", "name": "Man hinh LG 27 inch 4K", "category": "electronics", "brand": "LG", "price": 9800000, "stock": 8, "warehouseId": "WH-HN-01" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Tìm theo keyword",
+      "request": { "query": { "keyword": "keychron", "page": "1", "pageSize": "10" } },
+      "response": {
+        "status": 200,
+        "body": {
+          "page": 1,
+          "pageSize": 10,
+          "total": 1,
+          "totalPages": 1,
+          "items": [
+            { "id": "sp-003", "sku": "KEY-KEYCHRON-K2", "name": "Ban phim co Keychron K2 Pro", "category": "accessories", "brand": "Keychron", "price": 2450000, "stock": 40, "warehouseId": "WH-HCM-01" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Không có kết quả",
+      "request": { "query": { "minPrice": "100000000" } },
+      "response": { "status": 200, "body": { "page": 1, "pageSize": 10, "total": 0, "totalPages": 0, "items": [] } }
+    }
+  ]
+}
